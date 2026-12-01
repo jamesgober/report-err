@@ -402,7 +402,7 @@ assert_eq!(error.code().map(|c| c.to_string()).as_deref(), Some("APP-0012"));
 | Method | Returns |
 |---|---|
 | `severity()` | `with_severity`'s value; else the code's; else `Severity::FATAL` for a panic; else the category's default |
-| `category()` | the code's; else the category of an `io::Error` root's kind; else `Internal` for a panic; else `Unknown` |
+| `category()` | the code's; else the category of an `io::Error` root's kind (not one below a wrapper); else `Internal` for a panic; else `Unknown` |
 | `kinds()` | the kinds added with `with_kinds` and the code's, `PANIC` for a panic; `Kinds::ERROR` when there are none |
 | `with_severity(severity)` | the error, with its severity overridden |
 | `with_kinds(kinds)` | the error, with every kind in `kinds` added (combined with OR) |
