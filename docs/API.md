@@ -367,7 +367,8 @@ These come from define-err; report-err re-exports [`Code`], [`Severity`],
 coded error in the chain (a define-err type with `#[code]`); else the root's
 `ErrorInfo` code. `coded(code)` sets it, on an `Error` or through `Context`,
 and wins over a code found in the chain. The report prints it on a `Code:`
-line. A context layer never carries a code, so a define-err value given to
+line with its category and severity (`Code: DB-0007 (unavailable, warning)`),
+and, when the code has a catalog entry with help text, a `Help:` line under it. A context layer never carries a code, so a define-err value given to
 `.context(..)` (on an `Option` too) is kept and downcastable but answers no
 `code()`; to keep its code, make it the error: `opt.ok_or(DbError::NotFound)?`.
 
@@ -577,7 +578,7 @@ assert!(error.location().file().ends_with(".rs"));
 The report, block by block, each only when it has content: the outermost
 message; `Caused by:` (one line for one cause, numbered for several);
 `Causes (n):` with the children as a tree; the `Note:`, `Warning:`, and
-`Suggestion:` lines; `Suppressed:`; `Code:`; `Location:`; `Trace:` when the
+`Suggestion:` lines; `Suppressed:`; `Code:` and `Help:`; `Location:`; `Trace:` when the
 error travelled; `Attachments:`; `Fields:` from the creation hook; `Omitted:`
 for what a budget dropped; `Backtrace:` when one was captured.
 

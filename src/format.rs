@@ -508,7 +508,13 @@ pub(crate) fn report(error: &Error, out: &mut dyn Write, mode: Mode) -> fmt::Res
     }
 
     match error.code_line() {
-        Some(line) => write!(out, "\n\nCode: {line}\nLocation: ")?,
+        Some(line) => {
+            write!(out, "\n\nCode: {line}")?;
+            if let Some(help) = line.help {
+                write!(out, "\nHelp: {help}")?;
+            }
+            out.write_str("\nLocation: ")?;
+        }
         None => out.write_str("\n\nLocation: ")?,
     }
     write_location(out, error.location())?;

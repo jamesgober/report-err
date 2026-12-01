@@ -1,6 +1,6 @@
 # report-err - 1.0 readiness
 
-> Where the crate stands against the definition of done (`PLAN.md` section 16), and everything accepted, deferred, or missed in the 0.x series that is still open. Nothing listed here becomes final silently. Last updated 2026-11-18, at 0.9.0.
+> Where the crate stands against the definition of done (`PLAN.md` section 16), and everything accepted, deferred, or missed in the 0.x series that is still open. Nothing listed here becomes final silently. Last updated 2026-11-29, at 0.9.1.
 
 ## Decisions for James
 
@@ -38,8 +38,8 @@
 
 | Item | Source | State |
 |---|---|---|
-| `Help:` line under `Code:` when the catalog entry is known | ROADMAP 0.10 | Open; small, report format only. |
-| The `Code:` line names the severity (`warning`), not its number | ROADMAP 0.10 | Open; small, report format only. |
+| `Help:` line under `Code:` when the catalog entry is known | ROADMAP 0.10, D-088 | Done in 0.9.1. |
+| The `Code:` line names the severity (`warning`), not its number | ROADMAP 0.10, D-088 | Done in 0.9.1. |
 | Exit 74 (I/O) at normal severity: only `DataLoss` maps to 74 | ROADMAP 0.10, D-087 | Closed: define-err keeps exit codes a function of the category; the caller picks the code with `with_exit_code`. |
 | `category()` reading an `io::Error` below a coded wrapper, not only an `io::Error` root | ROADMAP 0.10 | Open decision; recommendation: no, the code's category wins, as today. |
 | Facts computed once per record (five chain walks more than needed) | ROADMAP 0.10, D-079 | Open; needs its own benchmark run. |

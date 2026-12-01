@@ -73,7 +73,7 @@
 //!
 //! ## Status
 //!
-//! `0.9.0` is feature complete, measured, hardened, and simplified: the anyhow surface,
+//! `0.9.1` is feature complete, measured, hardened, and simplified: the anyhow surface,
 //! codes, attachments, sections, the trail, exit codes, several causes,
 //! suppressed errors, budgets, the panic boundary, the creation hook, and
 //! reporting, benchmarked against anyhow, eyre, and error-stack on three

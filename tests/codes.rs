@@ -360,10 +360,11 @@ fn test_exit_code_order() {
 fn test_report_has_the_code_block_before_the_location() {
     let error = Error::new(DbError::Timeout).context("loading a user");
     let text = format!("{error:?}");
-    let code = text.find("Code: DB-0001 (unavailable, severity").unwrap();
+    let code = text.find("Code: DB-0001 (unavailable, warning)").unwrap();
     let location = text.find("Location: ").unwrap();
     assert!(code < location);
-    assert!(text.contains(&format!("severity {})", Severity::WARNING.get())));
+    // No catalog in this binary, so no `Help:` line (D-088).
+    assert!(!text.contains("Help:"), "{text}");
 }
 
 #[test]
