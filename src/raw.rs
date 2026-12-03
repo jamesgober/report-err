@@ -70,7 +70,7 @@ pub(crate) struct Header {
     origin: &'static Location<'static>,
     /// The code set with `coded`; a found code is read from the chain.
     code: Option<Code>,
-    /// The extension block, made with `Box::leak` and freed in `Drop`.
+    /// The extension block, made with `Box::leak` and freed in `release`.
     ext: Option<NonNull<Ext>>,
     /// Context layers stored: `first`, then `Ext::inline`, then `Ext::spill`.
     /// At most `max_frames`, which is below 65,536.
@@ -197,7 +197,9 @@ impl StdError for BoxedError {
 /// `node` is a live node made by `RawError::make::<P, _>` (I-2), not used again.
 unsafe fn drop_node<P>(node: NonNull<Header>) {
     // SAFETY: I-3, I-4: the pointer came from `Box::leak` of this `Node<P>`.
-    drop(unsafe { Box::from_raw(node.cast::<Node<P>>().as_ptr()) });
+    let mut node = unsafe { Box::from_raw(node.cast::<Node<P>>().as_ptr()) };
+    node.header.release();
+    drop(node);
 }
 
 /// # Safety
@@ -255,7 +257,9 @@ unsafe fn take_node<P>(node: NonNull<Header>, out: NonNull<u8>) {
     unsafe { out.cast::<P>().as_ptr().write(payload) };
     // SAFETY: I-4, I-5: `ManuallyDrop<P>` has the layout of `P`, so the node is
     // freed with its own layout while the payload, already moved, is not dropped.
-    drop(unsafe { Box::from_raw(node.cast::<Node<ManuallyDrop<P>>>()) });
+    let mut node = unsafe { Box::from_raw(node.cast::<Node<ManuallyDrop<P>>>()) };
+    node.header.release();
+    drop(node);
 }
 
 /// The vtable of a node with payload `P` that downcasts as `U` (I-2, I-6).
@@ -803,19 +807,27 @@ impl Drop for RawError {
     }
 }
 
-/// Inlined into each node's drop, so a node with at most one layer and no
-/// extension block frees nothing out of line (D-098).
-impl Drop for Header {
+impl Header {
+    /// Drops the context layers and frees the extension block, leaving no
+    /// layer. `Header` has no `Drop`: the two places that free a node,
+    /// `drop_node` and `take_node`, call this first. A `Drop` impl gave every
+    /// node's drop an out-of-line call even with nothing to free; this is
+    /// inlined, so a node with at most one layer frees nothing out of line
+    /// (D-098). A second call finds nothing to drop.
     #[inline]
-    fn drop(&mut self) {
-        if self.frames >= 1 {
-            // SAFETY: `frames >= 1`, so `first` is initialised; dropped once.
+    fn release(&mut self) {
+        let count = self.frames as usize;
+        self.frames = 0;
+        self.values = 0;
+        if count >= 1 {
+            // SAFETY: `frames` was at least 1, so `first` is initialised; it
+            // is dropped once, since `frames` is now 0.
             unsafe { self.first.assume_init_drop() };
         }
         if let Some(ext) = self.ext.take() {
             // SAFETY: I-4: the block came from `Box::leak` in `ext_or_alloc`
             // and was just taken out of the header, so it is freed once.
-            unsafe { drop_ext(ext, self.frames as usize) };
+            unsafe { drop_ext(ext, count) };
         }
     }
 }
