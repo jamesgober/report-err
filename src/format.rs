@@ -169,6 +169,10 @@ impl Tail {
         if text.len() > self.len || text.len() > KEEP {
             return false;
         }
+        // The usual case: everything fit, so the bytes are in order.
+        if let Some(kept) = self.buf.get(..self.len) {
+            return kept.ends_with(text);
+        }
         text.iter()
             .rev()
             .enumerate()
@@ -178,6 +182,12 @@ impl Tail {
 
 impl Write for Tail {
     fn write_str(&mut self, s: &str) -> fmt::Result {
+        // The usual case: it fits after what is there, in one copy.
+        if let Some(dst) = self.buf.get_mut(self.len..self.len + s.len()) {
+            dst.copy_from_slice(s.as_bytes());
+            self.len += s.len();
+            return Ok(());
+        }
         let mut rest = s.as_bytes();
         while !rest.is_empty() {
             let at = self.len % KEEP;
@@ -396,19 +406,37 @@ fn write_report(error: &Error, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 }
 
 /// Cause `n` is skipped as a repeat (`n` below the 4,096 links `max_chain`
-/// allows).
-struct Skips([u64; 64]);
+/// allows). The first 64 causes in one word; the table for the rest is
+/// filled in only for a chain that long, so a report of a short chain does
+/// not clear 512 bytes of stack first.
+struct Skips {
+    first: u64,
+    rest: Option<[u64; 63]>,
+}
 
 impl Skips {
+    fn new() -> Skips {
+        Skips {
+            first: 0,
+            rest: None,
+        }
+    }
+
     fn set(&mut self, n: usize) {
-        if let Some(word) = self.0.get_mut(n / 64) {
+        if n < 64 {
+            self.first |= 1 << n;
+        } else if let Some(word) = self.rest.get_or_insert([0; 63]).get_mut(n / 64 - 1) {
             *word |= 1 << (n % 64);
         }
     }
 
     fn get(&self, n: usize) -> bool {
-        self.0
-            .get(n / 64)
+        if n < 64 {
+            return self.first & (1 << n) != 0;
+        }
+        self.rest
+            .as_ref()
+            .and_then(|rest| rest.get(n / 64 - 1))
             .is_some_and(|word| word & (1 << (n % 64)) != 0)
     }
 }
@@ -421,7 +449,7 @@ impl Skips {
 pub(crate) fn report(error: &Error, out: &mut dyn Write, mode: Mode) -> fmt::Result {
     // First pass: which causes repeat the link before them (cause n is the
     // link after the outermost one).
-    let mut skip = Skips([0; 64]);
+    let mut skip = Skips::new();
     let mut printed = 0usize;
     let mut buffers = Buffers::new(mode);
     let mut prev = Text::None;
@@ -1334,6 +1362,59 @@ Location: {}",
             error.location()
         );
         assert_eq!(head(&format!("{error:?}")), want);
+    }
+
+    /// A chain of `depth` links below this one: "level n" down to 69, then
+    /// "deep" on every link after.
+    #[derive(Debug)]
+    struct Nested {
+        level: usize,
+        next: Option<Box<Nested>>,
+    }
+
+    impl Nested {
+        fn chain(depth: usize) -> Nested {
+            let mut node = Nested {
+                level: depth,
+                next: None,
+            };
+            for level in (0..depth).rev() {
+                node = Nested {
+                    level,
+                    next: Some(Box::new(node)),
+                };
+            }
+            node
+        }
+    }
+
+    impl Display for Nested {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            if self.level < 70 {
+                write!(f, "level {}", self.level)
+            } else {
+                f.write_str("deep")
+            }
+        }
+    }
+
+    impl core::error::Error for Nested {
+        fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+            self.next.as_deref().map(|n| n as _)
+        }
+    }
+
+    #[test]
+    fn test_format_report_skips_repeats_past_64_causes() {
+        // Links 71 to 99 repeat link 70: causes 70 to 98, past the first
+        // word of `Skips`.
+        let report = format!("{:?}", Error::new(Nested::chain(99)));
+        assert!(
+            report.contains("\n   68: level 69\n   69: deep\n\nLocation: "),
+            "{report}"
+        );
+        assert!(!report.contains("   70: "), "{report}");
+        assert_eq!(report.matches("deep").count(), 1, "{report}");
     }
 
     #[test]
