@@ -1532,7 +1532,7 @@ Location: {}",
         for len in 1..longest {
             for at in 0..len {
                 for &b in &values {
-                    for fill in [b'a', b'\n'] {
+                    for fill in *b"a\n" {
                         bytes.clear();
                         bytes.resize(len, fill);
                         bytes[at] = b;
