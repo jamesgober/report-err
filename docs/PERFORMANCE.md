@@ -161,3 +161,17 @@ The `Profile` workflow's instruction counts showed where `{:?}` and `{:#}` spent
 
 The one-layer report prints a `Location:` line that anyhow does not have. `{:#}` still pays for its repeat check: it captures the root's text and compares each pair of links, where anyhow writes every link as it comes.
 
+## Creating an error at 0.9.4
+
+The instruction counts put `.context(..)` on a new error at 281 instructions on Linux x86_64 against anyhow's 189. The first layer went through the general layer code, built for removals, budgets, and spilled layers it never needs; the creation hook check and the release of an error's parts were calls even when there was nothing to do (D-099). With those inline, from the `Benchmarks` run on pull request 21, report-err's time over anyhow's (Windows x86_64 / Linux aarch64), with the 0.6 figures in brackets:
+
+| Row | Windows x86_64 | Linux aarch64 |
+|---|---|---|
+| B3 `?` from `io::Error` | 0.96 (0.84) | 1.00 (1.11) |
+| B4 `err!("literal")` | 0.99 (0.92) | 0.96 (1.09) |
+| B5 `err!("value {x}")` | 0.96 (0.92) | 0.94 (1.08) |
+| B6 context on a result | 0.95 (1.03) | 0.93 (1.26) |
+
+Instructions per operation, report-err against anyhow: `?` 170 against 172 on x86_64 and 259 against 265 on aarch64; `.context(..)` 172 against 188 and 253 against 278; three layers 495 against 541 and 614 against 913. Linux x86_64 timings met the targets before and still do.
+
+From 0.9.4 the gate's base-against-head builds align every function and branch target (D-101), so a change in one function no longer moves the timing of others on the Linux x86_64 runner.

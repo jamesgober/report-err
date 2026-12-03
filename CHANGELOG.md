@@ -11,9 +11,13 @@
 
 ## [Unreleased]
 
+---
+
+## [0.9.4] - 2026-12-03
+
 ### Changed
 
-- Making an error does less fixed work. The first context layer on a new error (`result.context(..)`) fills the error's own slot inline instead of going through the general layer code, the check for a creation hook is inline with the hook call kept out of line, and dropping an error with at most one layer frees nothing out of line. Instructions per operation on Linux x86_64, before and after, with anyhow's in brackets: `?` from an `io::Error` 197 to 170 (172), `err!("literal")` 195 to 170 (174), `.context("literal")` 281 to 172 (188), three layers 641 to 495 (541); on Linux aarch64 285 to 259 (265), 281 to 258 (263), 356 to 253 (278), 753 to 614 (913).
+- Making an error does less fixed work. The first context layer on a new error (`result.context(..)`) fills the error's own slot inline instead of going through the general layer code, the check for a creation hook is inline with the hook call kept out of line, and dropping an error with at most one layer frees nothing out of line. Instructions per operation on Linux x86_64, before and after, with anyhow's in brackets: `?` from an `io::Error` 197 to 170 (172), `err!("literal")` 195 to 170 (174), `.context("literal")` 281 to 172 (188), three layers 641 to 495 (541); on Linux aarch64 285 to 259 (265), 281 to 258 (263), 356 to 253 (278), 753 to 614 (913). Measured in CI, time over anyhow's on Linux aarch64 and Windows: `?` 1.00 and 0.96, `err!("literal")` 0.96 and 0.99, `err!("value {x}")` 0.94 and 0.96, `.context(..)` 0.93 and 0.95. On aarch64 these were 1.08 to 1.26.
 
 ---
 
@@ -456,7 +460,8 @@ The scaffold and the plan. No functional code yet.
   cases, open decisions, and the decision log D-001 to D-008),
   `dev/DIRECTIVES.md`, and `dev/ROADMAP.md`.
 
-[Unreleased]: https://github.com/jamesgober/report-err/compare/v0.9.3...HEAD
+[Unreleased]: https://github.com/jamesgober/report-err/compare/v0.9.4...HEAD
+[0.9.4]: https://github.com/jamesgober/report-err/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/jamesgober/report-err/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/jamesgober/report-err/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/jamesgober/report-err/compare/v0.9.0...v0.9.1
