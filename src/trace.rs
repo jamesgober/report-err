@@ -128,6 +128,7 @@ impl Error {
     /// Captures a backtrace for a new root when std's rules turn them on.
     /// With them off this is one cached check and stores nothing.
     #[cfg(feature = "std")]
+    #[inline]
     pub(crate) fn capture_backtrace(mut self) -> Error {
         let backtrace = std::backtrace::Backtrace::capture();
         if backtrace.status() == std::backtrace::BacktraceStatus::Captured {
@@ -137,6 +138,7 @@ impl Error {
     }
 
     #[cfg(not(feature = "std"))]
+    #[inline]
     pub(crate) fn capture_backtrace(self) -> Error {
         self
     }
