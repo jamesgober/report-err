@@ -109,7 +109,13 @@ STD_ONLY = (
 # allowance still fails. Each entry is for one pull request: once the base
 # branch has the change, the row is no longer slower, and the entry is
 # removed in the next pull request.
-ACCEPTED = {}
+ACCEPTED = {
+    # 0.9.3 changes no code, only the version string, which moves the
+    # binary's layout; only the Linux x86_64 runner moved (D-098).
+    "format/B11 display/report-err": (3.5, "D-098"),
+    "format/B13 report, 1 layer/report-err": (12.0, "D-098"),
+    "format/B13 report/report-err": (25.0, "D-098"),
+}
 
 
 def ours(title):

@@ -149,3 +149,15 @@ From the `Benchmarks` run of 2026-12-03 on pull request 16 (0.9.2), system alloc
 
 The aarch64 runner's 4 CPUs are 4 cores, and there every row is flat. The x86_64 runners' 4 logical CPUs share cores, so every row grows at 4 threads, anyhow's by the same factor. None of these paths takes a lock or writes memory another thread reads: an error's flags are its own, the limits and catalogs are written once, the reporter and its filters are one load each in define-err, and the reporter is called on the thread that reports. The allocator is the only thing threads share. A reporter that does slow work slows only the thread that reports; queueing and dropping under pressure are the reporter's job.
 
+## The report at 0.9.3
+
+The `Profile` workflow's instruction counts showed where `{:?}` and `{:#}` spent their time: the control-character scan, a second (and sometimes third) walk of the chain, the `Location:` line and cause numbers going through the formatter's number path, and a UTF-8 check of the same text more than once (D-096). With those fixed, from the `Benchmarks` run on pull request 18, report-err's time over anyhow's (Linux x86_64 / Windows x86_64 / Linux aarch64):
+
+| Row | 0.9.2 | 0.9.3 |
+|---|---|---|
+| B13 `{:?}`, three layers | 1.18 / 1.60 / 1.31 | 0.97 / 1.15 / 1.13 |
+| B13 `{:?}`, one layer | 4.44 / 4.52 / 3.84 | 3.33 / 3.49 / 3.53 |
+| B12 `{:#}`, three layers | 1.41 / 1.68 / 2.04 | 1.34 / 1.50 / 1.91 |
+
+The one-layer report prints a `Location:` line that anyhow does not have. `{:#}` still pays for its repeat check: it captures the root's text and compares each pair of links, where anyhow writes every link as it comes.
+

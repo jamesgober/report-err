@@ -11,10 +11,18 @@
 
 ## [Unreleased]
 
+---
+
+## [0.9.3] - 2026-12-03
+
 ### Changed
 
 - `{:?}` no longer clears a 512-byte table on the stack for every report; the table for causes past the 64th is made only for a chain that long. `{:#}` and `{:?}` copy and compare the de-duplication buffer a slice at a time.
-- `{:?}` does about 15% less work: it walks a short chain once instead of twice, scans messages for control characters eight bytes at a time, and writes the `Location:` line and cause numbers without the formatter's number path. The output is the same.
+- `{:?}` does about 15% less work: it walks a short chain once instead of twice, scans messages for control characters eight bytes at a time, and writes the `Location:` line and cause numbers without the formatter's number path. The output is the same. Measured in CI: `{:?}` over three layers is 0.97 times anyhow on Linux x86_64 (1.18 at 0.9.2), 1.15 on Windows (1.60), and 1.13 on Linux aarch64 (1.31).
+
+### Added
+
+- A `Profile` workflow that counts instructions per operation for report-err and anyhow under callgrind on Linux x86_64 and aarch64, with a per-function breakdown. Run by hand; not a gate.
 
 ---
 
@@ -444,7 +452,8 @@ The scaffold and the plan. No functional code yet.
   cases, open decisions, and the decision log D-001 to D-008),
   `dev/DIRECTIVES.md`, and `dev/ROADMAP.md`.
 
-[Unreleased]: https://github.com/jamesgober/report-err/compare/v0.9.2...HEAD
+[Unreleased]: https://github.com/jamesgober/report-err/compare/v0.9.3...HEAD
+[0.9.3]: https://github.com/jamesgober/report-err/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/jamesgober/report-err/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/jamesgober/report-err/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/jamesgober/report-err/compare/v0.8.1...v0.9.0
