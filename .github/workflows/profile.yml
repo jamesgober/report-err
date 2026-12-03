@@ -1,0 +1,84 @@
+name: Profile
+
+# Instruction counts for report-err and anyhow, operation by operation, under
+# callgrind on Linux x86_64 and aarch64, with a per-function breakdown of
+# each. Timings on shared runners move by more than the 10 to 30 ns the
+# tuning pass looks for; instruction counts are the same from run to run.
+# Not a gate: run it by hand, or push to a `profile/` branch.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['profile/**']
+
+concurrency:
+  group: profile-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # The benchmark build (fat LTO, one codegen unit) with line tables, so the
+  # breakdown names functions and lines.
+  CARGO_PROFILE_RELEASE_LTO: fat
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 1
+  CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+
+jobs:
+  profile:
+    name: Profile (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux-x86_64
+          - os: ubuntu-24.04-arm
+            platform: linux-aarch64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: benches
+      - name: Install valgrind
+        run: sudo apt-get update -q && sudo apt-get install -y -q valgrind
+      - name: Build
+        run: cargo build --release --manifest-path benches/Cargo.toml --bin profile
+      - name: Count
+        shell: bash
+        run: |
+          set -euo pipefail
+          exe=benches/target/release/profile
+          n=1000
+          mkdir -p profile-out
+          count() {
+            valgrind --tool=callgrind --callgrind-out-file="$1" "$exe" "$2" "$3" "$4" > /dev/null 2>&1
+            callgrind_annotate "$1" | awk '/PROGRAM TOTALS/ { gsub(",", "", $1); print $1; exit }'
+          }
+          {
+            echo "### ${{ matrix.platform }}: instructions per operation"
+            echo
+            echo "| operation | report-err | anyhow | ratio |"
+            echo "|---|---|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for op in question-mark literal formatted context layers-3 display alternate report report-1 chain-1; do
+            row="| $op"
+            per=()
+            for lib in report-err anyhow; do
+              empty=$(count "profile-out/$lib-$op-0.cg" "$lib" "$op" 0)
+              full=$(count "profile-out/$lib-$op.cg" "$lib" "$op" "$n")
+              each=$(( (full - empty) / n ))
+              per+=("$each")
+              row="$row | $each"
+              callgrind_annotate --threshold=99 "profile-out/$lib-$op.cg" > "profile-out/$lib-$op.txt"
+              callgrind_annotate --inclusive=yes --threshold=99 "profile-out/$lib-$op.cg" > "profile-out/$lib-$op-inclusive.txt"
+            done
+            ratio=$(awk -v a="${per[0]}" -v b="${per[1]}" 'BEGIN { if (b > 0) printf "%.2f", a / b; else print "-" }')
+            echo "$row | $ratio |" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: profile-${{ matrix.platform }}
+          path: profile-out/*.txt
