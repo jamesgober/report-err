@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- `{:?}` no longer clears a 512-byte table on the stack for every report; the table for causes past the 64th is made only for a chain that long. `{:#}` and `{:?}` copy and compare the de-duplication buffer a slice at a time.
+
 ---
 
 ## [0.9.2] - 2026-12-03
