@@ -20,6 +20,13 @@ criterion = { version = "0.8", default-features = false, features = ["cargo_benc
 # B18 with mimalloc as the global allocator (needs a C compiler).
 mimalloc = ["dep:mimalloc"]
 
+# Instruction counts under callgrind (`.github/workflows/profile.yml`).
+[[bin]]
+name = "profile"
+path = "profile/main.rs"
+test = false
+bench = false
+
 [[bench]]
 name = "compare"
 harness = false

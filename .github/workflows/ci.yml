@@ -206,7 +206,7 @@ jobs:
       - name: Format
         run: cargo fmt --manifest-path benches/Cargo.toml -- --check
       - name: Clippy
-        run: cargo clippy --manifest-path benches/Cargo.toml --benches -- -D warnings
+        run: cargo clippy --manifest-path benches/Cargo.toml --benches --bins -- -D warnings
       - name: Build
         run: cargo bench --manifest-path benches/Cargo.toml --no-run
 
