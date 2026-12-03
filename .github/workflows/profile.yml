@@ -77,6 +77,7 @@ jobs:
             ratio=$(awk -v a="${per[0]}" -v b="${per[1]}" 'BEGIN { if (b > 0) printf "%.2f", a / b; else print "-" }')
             echo "$row | $ratio |" >> "$GITHUB_STEP_SUMMARY"
           done
+          cp "$GITHUB_STEP_SUMMARY" profile-out/summary.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
