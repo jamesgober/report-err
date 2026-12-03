@@ -129,6 +129,7 @@ Exit: every item below is fixed, or measured again and listed in the readiness n
     - B18 under contention: 1.09 on Linux x86_64 with the system allocator, 1.13 on aarch64 with mimalloc. Measure again with longer runs before treating as real.
     - One-layer `source()` walk and `chain()`: 7% to 39% slower than anyhow (2 to 3 ns), faster from three layers.
   - Every edge case or threat test that a version marked as partial or skipped.
+- [ ] B11 `{}` on the Linux x86_64 runner moved 14% to 19% in 0.9.1 with no change on its path (D-090); it stays below anyhow. Check it in the tuning pass with a pinned A/B on Linux, and look at what the larger `report()` moved.
 - [ ] The Windows benchmark gate still reports small slowdowns (1 to 3 ns, up to 15%) in every round on identical code, built from one path (D-086): PR #13, docs only, tripped it and passed on a rerun. Find the source (runner core placement, frequency) or require two of three runs.
 - [ ] **Fresh performance tuning pass** over every benchmark of `PLAN.md` 11.1 against anyhow, eyre, and error-stack, on Windows, Linux, and aarch64, with criterion baselines refreshed; each regression or missed target fixed or listed.
 - [ ] **Security and `unsafe` review, again**: `src/raw.rs` line by line against `docs/UNSAFE.md` (every `SAFETY:` comment still true, I-1 to I-13 and any later invariant still tested), Miri under both models and AddressSanitizer on the whole suite, fuzzing re-run, and every threat T1 to T16 re-checked against the code as it stands.

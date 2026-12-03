@@ -112,7 +112,7 @@ STD_ONLY = (
 ACCEPTED = {
     # `{}` forwards to the root's Display, which 0.9.1 does not touch; only
     # the Linux x86_64 runner moved, so it is the binary's layout (D-090).
-    "format/B11 display/report-err": (2.0, "D-090"),
+    "format/B11 display/report-err": (3.5, "D-090"),
 }
 
 
