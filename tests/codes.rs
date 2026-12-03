@@ -38,6 +38,15 @@ define_errors! {
 }
 
 define_errors! {
+    namespace = "CFG";
+    pub enum CfgError {
+        #[code(1, name = READ, help = "Check the path.")]
+        #[category(InvalidArgument)]
+        Read(#[source] source: std::io::Error) => "cannot read the config",
+    }
+}
+
+define_errors! {
     pub enum Uncoded {
         #[category(InvalidArgument)]
         BadInput => "bad input",
@@ -251,6 +260,41 @@ fn test_io_root_category_from_its_kind() {
     assert_eq!(error.public_message(), None);
 }
 
+/// A plain wrapper whose source is an `io::Error`.
+#[cfg(feature = "std")]
+#[derive(Debug)]
+struct Loading(std::io::Error);
+
+#[cfg(feature = "std")]
+impl std::fmt::Display for Loading {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("loading the config")
+    }
+}
+
+#[cfg(feature = "std")]
+impl std::error::Error for Loading {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.0)
+    }
+}
+
+/// D-089: only an `io::Error` root gives its kind's category. One below a
+/// wrapper is the wrapper's business: unknown without a code, the code's
+/// category with one.
+#[cfg(feature = "std")]
+#[test]
+fn test_io_error_below_a_wrapper_gives_no_category() {
+    let denied = || std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+    let error = Error::new(Loading(denied()));
+    assert_eq!(error.category(), Category::Unknown);
+    assert_eq!(error.exit_code(), 1);
+    let coded = Error::new(CfgError::Read(denied()));
+    assert_eq!(coded.category(), Category::InvalidArgument);
+    let context = Error::new(denied()).context("loading the config");
+    assert_eq!(context.category(), Category::PermissionDenied);
+}
+
 #[test]
 fn test_uncoded_defined_error_keeps_its_category() {
     let error = Error::new(Uncoded::BadInput).context("a");
@@ -360,10 +404,11 @@ fn test_exit_code_order() {
 fn test_report_has_the_code_block_before_the_location() {
     let error = Error::new(DbError::Timeout).context("loading a user");
     let text = format!("{error:?}");
-    let code = text.find("Code: DB-0001 (unavailable, severity").unwrap();
+    let code = text.find("Code: DB-0001 (unavailable, warning)").unwrap();
     let location = text.find("Location: ").unwrap();
     assert!(code < location);
-    assert!(text.contains(&format!("severity {})", Severity::WARNING.get())));
+    // No catalog in this binary, so no `Help:` line (D-088).
+    assert!(!text.contains("Help:"), "{text}");
 }
 
 #[test]

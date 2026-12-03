@@ -96,10 +96,10 @@ Exit: both migrations green; every surprise fixed or recorded in `docs/MIGRATING
 - [x] Remove the `ACCEPTED` entries from `benches/ratios.py` in the first pull request after 0.9.0 (D-082 to D-084); the base then has the change.
 - [ ] The compiler migrated for real on a branch James reviews; its language server's unused anyhow dependency removed. Rehearsed on 2026-11-08 against the 0.7 code: the find-and-replace pass alone, 2,803 tests passed and the same 4 native-linking tests failed as with anyhow.
 - [ ] One more application migrated using codes, `ExitReport`, and `report()`: a database admin tool, rehearsed on 2026-11-08 (a catalog of its own, `run`, a reporter that logs; exit codes 64, 65, 70, 73 as designed).
-- [ ] The report prints a code's help (`Help:` under `Code:`) when its catalog entry is known; `docs/MIGRATING.md` says to call `configure_catalogs` for it. Found by that rehearsal.
-- [ ] The `Code:` line names the severity (`warning`), not its number.
+- [x] The report prints a code's help (`Help:` under `Code:`) when its catalog entry is known (0.9.1, D-088); `docs/MIGRATING.md` says to call `configure_catalogs` for it. Found by that rehearsal.
+- [x] The `Code:` line names the severity (`warning`), not its number (0.9.1, D-088).
 - [x] Exit 74 (I/O) at normal severity: define-err keeps exit codes a function of the category (only `DataLoss` is 74), and the caller picks the code with `with_exit_code`, which `exit_code()` already reads first (D-087).
-- [ ] Decide whether `category` reads an `io::Error` source below a coded wrapper, not only an `io::Error` root.
+- [x] `category` reads an `io::Error` only at the root; one below a wrapper is the wrapper's business (D-089).
 - [ ] Compute the facts once per record (today five chain walks more than needed). The catalog index is done (D-079). Needs its own benchmark run, since every accessor shares the lookup path.
 - [ ] An installed creation hook turns 1 allocation into 5. Keep hook fields out of the context extension block, in one `String` with offsets. Deferred from 0.8.1 and 0.9.0: it changes `Extras`'s layout, which needs the allocation and size tables re-measured.
 
@@ -129,6 +129,8 @@ Exit: every item below is fixed, or measured again and listed in the readiness n
     - B18 under contention: 1.09 on Linux x86_64 with the system allocator, 1.13 on aarch64 with mimalloc. Measure again with longer runs before treating as real.
     - One-layer `source()` walk and `chain()`: 7% to 39% slower than anyhow (2 to 3 ns), faster from three layers.
   - Every edge case or threat test that a version marked as partial or skipped.
+- [ ] B11 `{}` on the Linux x86_64 runner moved 14% to 19% in 0.9.1 with no change on its path (D-090); it stays below anyhow. Check it in the tuning pass with a pinned A/B on Linux, and look at what the larger `report()` moved.
+- [ ] The Windows benchmark gate still reports small slowdowns (1 to 3 ns, up to 15%) in every round on identical code, built from one path (D-086): PR #13, docs only, tripped it and passed on a rerun. Find the source (runner core placement, frequency) or require two of three runs.
 - [ ] **Fresh performance tuning pass** over every benchmark of `PLAN.md` 11.1 against anyhow, eyre, and error-stack, on Windows, Linux, and aarch64, with criterion baselines refreshed; each regression or missed target fixed or listed.
 - [ ] **Security and `unsafe` review, again**: `src/raw.rs` line by line against `docs/UNSAFE.md` (every `SAFETY:` comment still true, I-1 to I-13 and any later invariant still tested), Miri under both models and AddressSanitizer on the whole suite, fuzzing re-run, and every threat T1 to T16 re-checked against the code as it stands.
 - [ ] The 1.0 readiness note (`dev/READINESS-1.0.md`, started 2026-11-18) lists every item still open, with its numbers and reason, for James's decision; kept current to 1.0.

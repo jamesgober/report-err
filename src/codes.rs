@@ -345,25 +345,31 @@ impl Error {
             code,
             category: self.category(),
             severity: self.severity(),
+            help: limits::find_code(code)
+                .map(|entry| entry.help)
+                .filter(|help| !help.is_empty()),
         })
     }
 }
 
-/// The report's `Code: DB-0042 (unavailable, severity 17)` line.
+/// The report's `Code: DB-0042 (unavailable, error)` line, and the help of
+/// the code's catalog entry for the `Help:` line under it (D-088).
 pub(crate) struct CodeLine {
     code: Code,
     category: Category,
     severity: Severity,
+    pub(crate) help: Option<&'static str>,
 }
 
 impl core::fmt::Display for CodeLine {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(
-            f,
-            "{} ({}, severity {})",
-            self.code,
-            self.category.name(),
-            self.severity.get()
-        )
+        write!(f, "{} ({}, ", self.code, self.category.name())?;
+        // The severity's label (`warning`) where it has one, else its
+        // OpenTelemetry name (`error2`), lower case like the category.
+        let name = self.severity.label().unwrap_or(self.severity.otel_name());
+        for c in name.chars() {
+            core::fmt::Write::write_char(f, c.to_ascii_lowercase())?;
+        }
+        f.write_str(")")
     }
 }

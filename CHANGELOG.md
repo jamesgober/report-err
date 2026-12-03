@@ -13,6 +13,17 @@
 
 ---
 
+## [0.9.1] - 2026-11-29
+
+### Changed
+
+- The report's `Code:` line names the severity (`warning`, `error`) instead
+  of its number: `Code: DB-0001 (unavailable, warning)`.
+- When a code has a catalog entry with help text, the report prints it on a
+  `Help:` line under `Code:`.
+
+---
+
 ## [0.9.0] - 2026-11-12
 
 define-err 0.10. No name changed; `docs/MIGRATING.md` ("From report-err 0.8
@@ -406,7 +417,8 @@ The scaffold and the plan. No functional code yet.
   cases, open decisions, and the decision log D-001 to D-008),
   `dev/DIRECTIVES.md`, and `dev/ROADMAP.md`.
 
-[Unreleased]: https://github.com/jamesgober/report-err/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/jamesgober/report-err/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/jamesgober/report-err/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/jamesgober/report-err/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/jamesgober/report-err/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/jamesgober/report-err/compare/v0.7.0...v0.8.0
