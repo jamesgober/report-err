@@ -46,6 +46,8 @@ pub struct Chain<'a> {
     truncated: bool,
     /// Links already taken from the back.
     back: usize,
+    /// `max_chain`, read once.
+    budget: usize,
 }
 
 impl<'a> Chain<'a> {
@@ -59,6 +61,7 @@ impl<'a> Chain<'a> {
             yielded: 0,
             truncated: false,
             back: 0,
+            budget: limits::max_chain(),
         }
     }
 
@@ -68,7 +71,7 @@ impl<'a> Chain<'a> {
     }
 
     fn remaining(&self) -> usize {
-        let budget = limits::max_chain().saturating_sub(self.yielded);
+        let budget = self.budget.saturating_sub(self.yielded);
         let mut count = self.frames.min(budget);
         let mut cur = self.next;
         while let Some(link) = cur {
@@ -101,7 +104,7 @@ impl<'a> Chain<'a> {
         if self.back > 0 && self.remaining() <= self.back {
             return None;
         }
-        if self.yielded >= limits::max_chain() {
+        if self.yielded >= self.budget {
             if self.frames > 0 || self.next.is_some() {
                 self.truncated = true;
             }

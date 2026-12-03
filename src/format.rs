@@ -145,6 +145,12 @@ impl Tail {
         }
     }
 
+    /// The whole text's bytes, when it fit: for comparing, which needs no
+    /// UTF-8 check.
+    fn bytes(&self) -> Option<&[u8]> {
+        self.buf.get(..self.len)
+    }
+
     /// The whole text, when it fit.
     fn whole(&self) -> Option<&str> {
         if self.len > KEEP {
@@ -314,22 +320,23 @@ impl Buffers {
     /// `cur`, or ends with `": "` followed by exactly `cur`.
     fn repeats(&self, prev: Text<'_>, cur: Text<'_>) -> bool {
         let cur = match cur {
-            Text::Str(text) => text,
-            Text::Buf(slot) => match self.tail(slot).and_then(Tail::whole) {
-                Some(text) => text,
+            Text::Str(text) => text.as_bytes(),
+            Text::Buf(slot) => match self.tail(slot).and_then(Tail::bytes) {
+                Some(bytes) => bytes,
                 None => return false,
             },
             Text::None | Text::Alone => return false,
         };
         match prev {
             Text::Str(prev) => {
+                let prev = prev.as_bytes();
                 prev == cur
                     || prev
                         .strip_suffix(cur)
-                        .is_some_and(|head| head.ends_with(": "))
+                        .is_some_and(|head| head.ends_with(b": "))
             }
             Text::Buf(slot) => self.tail(slot).is_some_and(|prev| {
-                prev.ends_with(cur.as_bytes())
+                prev.ends_with(cur)
                     && (prev.len == cur.len()
                         || (prev.byte_from_end(cur.len()) == Some(b' ')
                             && prev.byte_from_end(cur.len() + 1) == Some(b':')))
@@ -609,12 +616,30 @@ pub(crate) fn report(error: &Error, out: &mut dyn Write, mode: Mode) -> fmt::Res
 /// time (D-052).
 fn write_location(out: &mut dyn Write, at: &Location<'_>) -> fmt::Result {
     out.write_str(at.file())?;
-    let mut tail = Short::new();
-    tail.push(b":");
-    tail.number(at.line() as usize, 0);
-    tail.push(b":");
-    tail.number(at.column() as usize, 0);
-    out.write_str(tail.text())
+    // `:line:column`, filled from the end; two `u32`s take at most 22 bytes.
+    let mut tail = [b':'; 22];
+    let end = tail.len();
+    let start = digits_before(&mut tail, end, at.column());
+    let start = digits_before(&mut tail, start.saturating_sub(1), at.line());
+    let tail = tail.get(start.saturating_sub(1)..).unwrap_or(&[]);
+    // Only ASCII digits and colons, so this never fails.
+    out.write_str(core::str::from_utf8(tail).unwrap_or(""))
+}
+
+/// Writes `n` in decimal so that it ends just before `end`; returns where it
+/// starts.
+fn digits_before(buf: &mut [u8], mut end: usize, mut n: u32) -> usize {
+    loop {
+        end = end.saturating_sub(1);
+        if let Some(slot) = buf.get_mut(end) {
+            // `n % 10` is below 10, so this is an ASCII digit.
+            *slot = b'0' + (n % 10) as u8;
+        }
+        n /= 10;
+        if n == 0 || end == 0 {
+            return end;
+        }
+    }
 }
 
 /// A few ASCII bytes built on the stack and written at once.
@@ -957,11 +982,46 @@ impl Write for Controls<'_> {
 /// loop compiles to vector code (D-073).
 #[inline]
 fn may_need_escape(bytes: &[u8]) -> bool {
-    let mut found = false;
-    for &b in bytes {
-        found |= (b < 0x20) & (b != b'\n') & (b != b'\t') | (b == 0x7f) | (b == 0xc2) | (b == 0xe2);
+    if bytes.len() >= 64 {
+        let mut found = false;
+        for &b in bytes {
+            found |= needs_escape(b);
+        }
+        return found;
     }
-    found
+    // Shorter than a vector loop pays for (most messages): eight bytes at a
+    // time, and byte by byte only for a word that has a candidate (D-096).
+    let mut words = bytes.chunks_exact(8);
+    for word in &mut words {
+        let mut eight = [0u8; 8];
+        eight.copy_from_slice(word);
+        if word_has_candidate(u64::from_le_bytes(eight)) && word.iter().any(|&b| needs_escape(b)) {
+            return true;
+        }
+    }
+    words.remainder().iter().any(|&b| needs_escape(b))
+}
+
+/// The byte test of `may_need_escape`.
+#[inline]
+fn needs_escape(b: u8) -> bool {
+    (b < 0x20) & (b != b'\n') & (b != b'\t') | (b == 0x7f) | (b == 0xc2) | (b == 0xe2)
+}
+
+const ONES: u64 = 0x0101_0101_0101_0101;
+const HIGHS: u64 = 0x8080_8080_8080_8080;
+
+/// Whether some byte of `w` is below 0x20 or is 0x7f, 0xc2, or 0xe2: a
+/// superset of `needs_escape` (it also finds newline and tab). Exact for
+/// "some byte", the standard zero-byte and less-than tests on a word.
+#[inline]
+fn word_has_candidate(w: u64) -> bool {
+    let has_zero = |x: u64| x.wrapping_sub(ONES) & !x & HIGHS != 0;
+    let below_space = w.wrapping_sub(ONES * 0x20) & !w & HIGHS != 0;
+    below_space
+        | has_zero(w ^ (ONES * 0x7f))
+        | has_zero(w ^ (ONES * 0xc2))
+        | has_zero(w ^ (ONES * 0xe2))
 }
 
 impl Controls<'_> {
@@ -1181,7 +1241,9 @@ impl Write for Indented<'_> {
 mod tests {
     use alloc::boxed::Box;
     use alloc::format;
-    use alloc::string::String;
+    use alloc::string::{String, ToString};
+    use alloc::vec;
+    use alloc::vec::Vec;
 
     use super::*;
 
@@ -1415,6 +1477,52 @@ Location: {}",
         );
         assert!(!report.contains("   70: "), "{report}");
         assert_eq!(report.matches("deep").count(), 1, "{report}");
+    }
+
+    #[test]
+    fn test_format_escape_scan_matches_the_byte_test() {
+        // Every byte value at every position of every short length, on a
+        // plain background and next to a newline, against the byte test.
+        let values: Vec<u8> = if cfg!(miri) {
+            vec![
+                0, 9, 10, 0x1f, 0x20, 0x7e, 0x7f, 0x80, 0xc1, 0xc2, 0xc3, 0xe1, 0xe2, 0xff,
+            ]
+        } else {
+            (0..=255).collect()
+        };
+        let longest = if cfg!(miri) { 18 } else { 72 };
+        let mut bytes = Vec::with_capacity(longest);
+        for len in 1..longest {
+            for at in 0..len {
+                for &b in &values {
+                    for fill in [b'a', b'\n'] {
+                        bytes.clear();
+                        bytes.resize(len, fill);
+                        bytes[at] = b;
+                        let want = bytes.iter().any(|&b| needs_escape(b));
+                        assert_eq!(may_need_escape(&bytes), want, "{len} {at} {b:#x} {fill}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_format_location_matches_its_display() {
+        let at = Location::caller();
+        let mut ours = String::new();
+        write_location(&mut ours, at).unwrap();
+        assert_eq!(ours, at.to_string());
+        let mut shown = String::new();
+        let mut tail = [b':'; 22];
+        for (line, column) in [(0, 0), (1, 9), (10, 100), (u32::MAX, u32::MAX)] {
+            let end = tail.len();
+            let start = digits_before(&mut tail, end, column);
+            let start = digits_before(&mut tail, start - 1, line);
+            shown.clear();
+            shown.push_str(core::str::from_utf8(&tail[start - 1..]).unwrap());
+            assert_eq!(shown, format!(":{line}:{column}"));
+        }
     }
 
     #[test]
