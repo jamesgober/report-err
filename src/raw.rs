@@ -576,7 +576,7 @@ impl RawError {
     /// calls `max_frames` only when a layer is already there: the first
     /// layer goes in the node's own slot, which any budget leaves room for.
     /// Inlined, so `result.context(..)` on a fresh error does no more than
-    /// fill that slot (D-098).
+    /// fill that slot (D-099).
     #[inline]
     pub(crate) fn push_layer(
         &mut self,
@@ -813,7 +813,7 @@ impl Header {
     /// `drop_node` and `take_node`, call this first. A `Drop` impl gave every
     /// node's drop an out-of-line call even with nothing to free; this is
     /// inlined, so a node with at most one layer frees nothing out of line
-    /// (D-098). A second call finds nothing to drop.
+    /// (D-099). A second call finds nothing to drop.
     #[inline]
     fn release(&mut self) {
         let count = self.frames as usize;

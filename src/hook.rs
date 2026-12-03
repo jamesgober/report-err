@@ -40,7 +40,7 @@ impl Error {
     /// What every new error gets: a backtrace when std's rules turn them
     /// on, then the creation hook. Context layers never come through here.
     /// Inlined, so an error made with no hook installed pays one load and a
-    /// branch here, not a call (D-098).
+    /// branch here, not a call (D-099).
     #[inline]
     pub(crate) fn created(self) -> Error {
         let error = self.capture_backtrace();
