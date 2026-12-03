@@ -1,6 +1,6 @@
 # report-err - 1.0 readiness
 
-> Where the crate stands against the definition of done (`PLAN.md` section 16), and everything accepted, deferred, or missed in the 0.x series that is still open. Nothing listed here becomes final silently. Last updated 2026-12-03, at 0.9.3.
+> Where the crate stands against the definition of done (`PLAN.md` section 16), and everything accepted, deferred, or missed in the 0.x series that is still open. Nothing listed here becomes final silently. Last updated 2026-12-03, at 0.9.4.
 
 ## Decisions for James
 
@@ -47,7 +47,7 @@
 | A code or severity read from a probed error, about 10 to 15 ns slower | D-082 | Kept: define-err's `Display` check is what refuses forged probes on Rust 1.81 to 1.89. A set code is unchanged. |
 | B12 `{:#}` 1.33 to 1.55 times anyhow (target at least 20% faster) | `docs/PERFORMANCE.md`, D-022, D-094, D-096, D-097 | Open. At 0.9.3: 1.34, 1.50, 1.91 times anyhow (Linux x86_64, Windows, aarch64); 1,003 instructions against anyhow's 670. The extra work is the repeat check itself (capturing the root, comparing each pair) and the chain walk; the layer lookup was ruled out (D-097). Meeting the target means skipping the de-duplication, which is a behaviour change for James. |
 | B13 `{:?}` 1.30 times anyhow (allowance 20%) | `docs/PERFORMANCE.md`, D-096 | Met at 0.9.3: 0.97, 1.15, 1.13 times anyhow. The one-layer report is 3.3 to 3.5 times anyhow's, which prints only two lines where report-err adds `Location:`. |
-| B3 to B6 on aarch64, 8% to 26% slower than anyhow | `docs/PERFORMANCE.md` | Open for the tuning pass. |
+| B3 to B6 on aarch64, 8% to 26% slower than anyhow | `docs/PERFORMANCE.md`, D-099 | Met at 0.9.4: 1.00, 0.96, 0.94, 0.93 times anyhow on aarch64 and 0.96, 0.99, 0.96, 0.95 on Windows; already met on Linux x86_64. Fewer instructions than anyhow on both Linux architectures. |
 | B18 under contention, 9% to 13% slower on two platforms | `docs/PERFORMANCE.md` | Open. Measured again on 2026-12-03 (0.9.2): within 1% of anyhow on Linux x86_64 and Windows, and on aarch64 with the system allocator; 16% slower on aarch64 with mimalloc. Longer runs in the 0.11 pass. |
 | One-layer `source()` walk and `chain()`, 2 to 3 ns slower than anyhow | `docs/PERFORMANCE.md` | Open; faster from three layers on. |
 | A boxed root answers `downcast_ref` only as `Box<dyn Error>` | D-026 | Open; revisit once the API is otherwise frozen (J-2). |

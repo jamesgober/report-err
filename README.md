@@ -29,7 +29,7 @@
         <strong>MSRV is 1.81+</strong> (Rust 2021 edition). <code>no_std</code> + <code>alloc</code>; <code>std</code> on by default.
     </p>
     <blockquote>
-        <strong>Status: <code>0.9.3</code>, feature complete, measured, hardened, and simplified.</strong> The anyhow surface; error codes, severity, categories, and kinds from define-err; notes, attachments, a propagation trail, and backtraces; <code>ExitReport</code>; several causes and <code>collect_all()</code>; suppressed errors and cleanup; budgets on everything that grows; the panic boundary; the creation hook; and reporting through define-err's facade. <code>0.6</code> measured it against anyhow, eyre, error-stack, and <code>Box&lt;dyn Error&gt;</code> on three platforms (<a href="./docs/PERFORMANCE.md"><code>docs/PERFORMANCE.md</code></a>); <code>0.7</code> hardened it with attack tests for every threat, a day of fuzzing per target, and 8-hour soaks (<a href="./docs/SECURITY.md"><code>docs/SECURITY.md</code></a>); <code>0.8</code> removed the methods that only repeated others and gave two items plainer names (<a href="./docs/MIGRATING.md#from-report-err-07-to-08">the migration note</a>); <code>0.8.1</code> fixed a soundness bug in <code>DerefMut</code> on a boxed root and escaped control characters in reports; <code>0.9</code> moved to define-err 0.10, whose identity probe outside text can no longer forge (<a href="./docs/MIGRATING.md#from-report-err-08-to-09">the migration note</a>); <code>0.9.2</code> measured it under load, from one thread to every core, with a reporter installed; <code>0.9.3</code> made the <code>{:?}</code> report cheaper, now level with anyhow on Linux; next comes the alpha, with two applications migrated (<code>0.10</code>). The whole API is in <a href="./docs/API.md"><code>docs/API.md</code></a>.
+        <strong>Status: <code>0.9.4</code>, feature complete, measured, hardened, and simplified.</strong> The anyhow surface; error codes, severity, categories, and kinds from define-err; notes, attachments, a propagation trail, and backtraces; <code>ExitReport</code>; several causes and <code>collect_all()</code>; suppressed errors and cleanup; budgets on everything that grows; the panic boundary; the creation hook; and reporting through define-err's facade. <code>0.6</code> measured it against anyhow, eyre, error-stack, and <code>Box&lt;dyn Error&gt;</code> on three platforms (<a href="./docs/PERFORMANCE.md"><code>docs/PERFORMANCE.md</code></a>); <code>0.7</code> hardened it with attack tests for every threat, a day of fuzzing per target, and 8-hour soaks (<a href="./docs/SECURITY.md"><code>docs/SECURITY.md</code></a>); <code>0.8</code> removed the methods that only repeated others and gave two items plainer names (<a href="./docs/MIGRATING.md#from-report-err-07-to-08">the migration note</a>); <code>0.8.1</code> fixed a soundness bug in <code>DerefMut</code> on a boxed root and escaped control characters in reports; <code>0.9</code> moved to define-err 0.10, whose identity probe outside text can no longer forge (<a href="./docs/MIGRATING.md#from-report-err-08-to-09">the migration note</a>); <code>0.9.2</code> measured it under load, from one thread to every core, with a reporter installed; <code>0.9.3</code> made the <code>{:?}</code> report cheaper, now level with anyhow on Linux; <code>0.9.4</code> made creating an error as cheap as anyhow on every platform; next comes the alpha, with two applications migrated (<code>0.10</code>). The whole API is in <a href="./docs/API.md"><code>docs/API.md</code></a>.
     </blockquote>
 </div>
 
@@ -40,7 +40,7 @@
 
 ```toml
 [dependencies]
-report-err = "0.9.3"
+report-err = "0.9.4"
 ```
 
 ## Quick start
@@ -142,7 +142,7 @@ The report from `{:?}` (what `main -> Result` prints) and from `render` writes t
 
 | anyhow | report-err |
 |---|---|
-| `anyhow = "1"` | `report-err = "0.9.3"` |
+| `anyhow = "1"` | `report-err = "0.9.4"` |
 | `use anyhow::{Context, Result};` | `use report_err::{Context, Result};` |
 | `anyhow::Error`, `bail!`, `ensure!`, `format_err!`, `.context`, `.chain()`, `.downcast_ref` | same names |
 | `anyhow!(...)` | `err!(...)` |
