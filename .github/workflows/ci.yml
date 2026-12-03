@@ -175,8 +175,8 @@ jobs:
         run: |
           cargo +stable fmt --manifest-path fuzz/Cargo.toml -- --check
           cargo +stable fmt --manifest-path soak/Cargo.toml -- --check
-          cargo clippy --manifest-path fuzz/Cargo.toml --bins -- -D warnings
-          cargo clippy --manifest-path soak/Cargo.toml -- -D warnings
+          cargo clippy --manifest-path fuzz/Cargo.toml --all-targets --all-features -- -D warnings
+          cargo clippy --manifest-path soak/Cargo.toml --all-targets --all-features -- -D warnings
       # cargo-fuzz builds with AddressSanitizer by default. The 24-hour runs
       # of each release happen outside CI (docs/SECURITY.md); this catches a
       # target that no longer builds or fails at once.
