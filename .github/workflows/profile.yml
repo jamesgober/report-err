@@ -54,7 +54,8 @@ jobs:
           mkdir -p profile-out
           count() {
             valgrind --tool=callgrind --callgrind-out-file="$1" "$exe" "$2" "$3" "$4" > /dev/null 2>&1
-            callgrind_annotate "$1" | awk '/PROGRAM TOTALS/ { gsub(",", "", $1); print $1; exit }'
+            # callgrind's own total, from its output file.
+            awk '/^(summary|totals):/ { print $2; exit }' "$1"
           }
           {
             echo "### ${{ matrix.platform }}: instructions per operation"
