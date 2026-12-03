@@ -39,14 +39,20 @@ impl Annotate for Annotator<'_> {
 impl Error {
     /// What every new error gets: a backtrace when std's rules turn them
     /// on, then the creation hook. Context layers never come through here.
+    /// Inlined, so an error made with no hook installed pays one load and a
+    /// branch here, not a call (D-099).
+    #[inline]
     pub(crate) fn created(self) -> Error {
-        self.capture_backtrace().run_hook()
+        let error = self.capture_backtrace();
+        match define_err::creation_hook() {
+            None => error,
+            Some(hook) => error.run_hook(hook),
+        }
     }
 
-    fn run_hook(mut self) -> Error {
-        let Some(hook) = define_err::creation_hook() else {
-            return self;
-        };
+    #[cold]
+    #[inline(never)]
+    fn run_hook(mut self, hook: &'static dyn define_err::CreationHook) -> Error {
         #[cfg(feature = "std")]
         {
             if IN_HOOK.with(core::cell::Cell::get) {

@@ -108,7 +108,7 @@ impl Error {
     {
         let location = Location::caller();
         let mut raw = RawError::from_error(error, location);
-        raw.push_frame(location, FrameValue::new(context), limits::max_frames());
+        raw.push_layer(location, FrameValue::new(context), limits::max_frames);
         Error { raw }.created()
     }
 
@@ -130,10 +130,10 @@ impl Error {
     where
         C: Display + Send + Sync + 'static,
     {
-        self.raw.push_frame(
+        self.raw.push_layer(
             Location::caller(),
             FrameValue::new(context),
-            limits::max_frames(),
+            limits::max_frames,
         );
         self
     }

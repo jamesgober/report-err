@@ -70,7 +70,7 @@ pub(crate) struct Header {
     origin: &'static Location<'static>,
     /// The code set with `coded`; a found code is read from the chain.
     code: Option<Code>,
-    /// The extension block, made with `Box::leak` and freed in `Drop`.
+    /// The extension block, made with `Box::leak` and freed in `release`.
     ext: Option<NonNull<Ext>>,
     /// Context layers stored: `first`, then `Ext::inline`, then `Ext::spill`.
     /// At most `max_frames`, which is below 65,536.
@@ -197,7 +197,9 @@ impl StdError for BoxedError {
 /// `node` is a live node made by `RawError::make::<P, _>` (I-2), not used again.
 unsafe fn drop_node<P>(node: NonNull<Header>) {
     // SAFETY: I-3, I-4: the pointer came from `Box::leak` of this `Node<P>`.
-    drop(unsafe { Box::from_raw(node.cast::<Node<P>>().as_ptr()) });
+    let mut node = unsafe { Box::from_raw(node.cast::<Node<P>>().as_ptr()) };
+    node.header.release();
+    drop(node);
 }
 
 /// # Safety
@@ -255,7 +257,9 @@ unsafe fn take_node<P>(node: NonNull<Header>, out: NonNull<u8>) {
     unsafe { out.cast::<P>().as_ptr().write(payload) };
     // SAFETY: I-4, I-5: `ManuallyDrop<P>` has the layout of `P`, so the node is
     // freed with its own layout while the payload, already moved, is not dropped.
-    drop(unsafe { Box::from_raw(node.cast::<Node<ManuallyDrop<P>>>()) });
+    let mut node = unsafe { Box::from_raw(node.cast::<Node<ManuallyDrop<P>>>()) };
+    node.header.release();
+    drop(node);
 }
 
 /// The vtable of a node with payload `P` that downcasts as `U` (I-2, I-6).
@@ -568,6 +572,45 @@ impl RawError {
         self.root_mut()
     }
 
+    /// Adds `value` as the new outermost layer, as `push_frame` does, and
+    /// calls `max_frames` only when a layer is already there: the first
+    /// layer goes in the node's own slot, which any budget leaves room for.
+    /// Inlined, so `result.context(..)` on a fresh error does no more than
+    /// fill that slot (D-099).
+    #[inline]
+    pub(crate) fn push_layer(
+        &mut self,
+        location: &'static Location<'static>,
+        value: FrameValue,
+        max_frames: impl FnOnce() -> usize,
+    ) {
+        if self.frames() == 0 {
+            self.push_first(location, value);
+        } else {
+            self.push_frame(location, value, max_frames());
+        }
+    }
+
+    /// Stores the innermost layer. Only for a node with no layer yet.
+    #[inline]
+    fn push_first(&mut self, location: &'static Location<'static>, value: FrameValue) {
+        debug_assert_eq!(self.frames(), 0);
+        let is_value = matches!(value, FrameValue::Value(_));
+        let frame = Frame {
+            location,
+            value,
+            link: node_link(self.node),
+        };
+        // SAFETY: I-3: a projection to the `first` slot, which is not
+        // initialised (`frames` is 0).
+        let slot = unsafe { addr_of_mut!((*self.node.as_ptr()).first) };
+        // SAFETY: the slot is valid for writes and holds no value to drop.
+        unsafe { slot.write(MaybeUninit::new(frame)) };
+        let header = self.header_mut();
+        header.frames = 1;
+        header.values = u16::from(is_value);
+    }
+
     /// Adds `value` as the new outermost layer. At `max_frames`, the oldest
     /// layer above the innermost `KEEP_INNER` is dropped first and counted.
     pub(crate) fn push_frame(
@@ -576,6 +619,11 @@ impl RawError {
         value: FrameValue,
         max_frames: usize,
     ) {
+        if self.frames() == 0 {
+            // Any budget is at least 2, so the first layer always fits.
+            self.push_first(location, value);
+            return;
+        }
         let max_frames = max_frames.clamp(2, usize::from(u16::MAX));
         let is_value = matches!(value, FrameValue::Value(_));
         if self.frames() >= max_frames {
@@ -584,47 +632,35 @@ impl RawError {
             let omitted = &mut self.extras_mut().omitted;
             omitted.frames = omitted.frames.saturating_add(1);
         }
+        // At least one layer is left: a removal needs 2 or more.
         let index = self.frames();
-        let link = if index == 0 {
-            node_link(self.node)
-        } else {
-            frame_link(self.node, index - 1)
-        };
         let frame = Frame {
             location,
             value,
-            link,
+            link: frame_link(self.node, index - 1),
         };
-        if index == 0 {
-            // SAFETY: I-3: a projection to the `first` slot, which is not
-            // initialised (`frames` is 0).
-            let slot = unsafe { addr_of_mut!((*self.node.as_ptr()).first) };
-            // SAFETY: the slot is valid for writes and holds no value to drop.
+        let ext = self.ext_or_alloc();
+        if index - 1 < INLINE {
+            // SAFETY: I-3: a projection to the inline slots of a live block.
+            let inline = unsafe { addr_of_mut!((*ext.as_ptr()).inline) };
+            let slot = inline.cast::<MaybeUninit<Frame>>().wrapping_add(index - 1);
+            // SAFETY: the slot is inside the array and not initialised.
             unsafe { slot.write(MaybeUninit::new(frame)) };
         } else {
-            let ext = self.ext_or_alloc();
-            if index - 1 < INLINE {
-                // SAFETY: I-3: a projection to the inline slots of a live block.
-                let inline = unsafe { addr_of_mut!((*ext.as_ptr()).inline) };
-                let slot = inline.cast::<MaybeUninit<Frame>>().wrapping_add(index - 1);
-                // SAFETY: the slot is inside the array and not initialised.
-                unsafe { slot.write(MaybeUninit::new(frame)) };
-            } else {
-                let spill = spill_mut(ext.as_ptr());
-                let before = spill.as_ptr();
-                spill.push(frame);
-                let moved = spill.as_ptr() != before;
-                let header = self.header_mut();
-                header.frames = header.frames.saturating_add(1);
-                header.values = header.values.saturating_add(u16::from(is_value));
-                if moved {
-                    // The vector reallocated: every spilled layer moved,
-                    // including the one just pushed, whose link pointed into
-                    // the old buffer.
-                    self.relink_from(1 + INLINE);
-                }
-                return;
+            let spill = spill_mut(ext.as_ptr());
+            let before = spill.as_ptr();
+            spill.push(frame);
+            let moved = spill.as_ptr() != before;
+            let header = self.header_mut();
+            header.frames = header.frames.saturating_add(1);
+            header.values = header.values.saturating_add(u16::from(is_value));
+            if moved {
+                // The vector reallocated: every spilled layer moved,
+                // including the one just pushed, whose link pointed into
+                // the old buffer.
+                self.relink_from(1 + INLINE);
             }
+            return;
         }
         let header = self.header_mut();
         header.frames = header.frames.saturating_add(1);
@@ -771,24 +807,48 @@ impl Drop for RawError {
     }
 }
 
-impl Drop for Header {
-    fn drop(&mut self) {
+impl Header {
+    /// Drops the context layers and frees the extension block, leaving no
+    /// layer. `Header` has no `Drop`: the two places that free a node,
+    /// `drop_node` and `take_node`, call this first. A `Drop` impl gave every
+    /// node's drop an out-of-line call even with nothing to free; this is
+    /// inlined, so a node with at most one layer frees nothing out of line
+    /// (D-099). A second call finds nothing to drop.
+    #[inline]
+    fn release(&mut self) {
         let count = self.frames as usize;
+        self.frames = 0;
+        self.values = 0;
         if count >= 1 {
-            // SAFETY: `frames >= 1`, so `first` is initialised; dropped once.
+            // SAFETY: `frames` was at least 1, so `first` is initialised; it
+            // is dropped once, since `frames` is now 0.
             unsafe { self.first.assume_init_drop() };
         }
         if let Some(ext) = self.ext.take() {
-            // SAFETY: I-4: the block came from `Box::leak` and is freed once.
-            let mut block = unsafe { Box::from_raw(ext.as_ptr()) };
-            let used = count.saturating_sub(1).min(INLINE);
-            for slot in block.inline.iter_mut().take(used) {
-                // SAFETY: the first `used` inline slots are initialised.
-                unsafe { slot.assume_init_drop() };
-            }
-            // The spill vector drops its own frames with the box.
+            // SAFETY: I-4: the block came from `Box::leak` in `ext_or_alloc`
+            // and was just taken out of the header, so it is freed once.
+            unsafe { drop_ext(ext, count) };
         }
     }
+}
+
+/// Frees the extension block of a node that held `count` layers.
+///
+/// # Safety
+///
+/// `ext` came from `Box::leak` in `ext_or_alloc`, no header points to it any
+/// more, and its first `count - 1` inline slots (at most `INLINE`) are
+/// initialised (I-4).
+#[inline(never)]
+unsafe fn drop_ext(ext: NonNull<Ext>, count: usize) {
+    // SAFETY: the caller's contract: a leaked block, freed once.
+    let mut block = unsafe { Box::from_raw(ext.as_ptr()) };
+    let used = count.saturating_sub(1).min(INLINE);
+    for slot in block.inline.iter_mut().take(used) {
+        // SAFETY: the first `used` inline slots are initialised.
+        unsafe { slot.assume_init_drop() };
+    }
+    // The spill vector drops its own frames with the box.
 }
 
 impl StdError for Frame {

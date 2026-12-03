@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Making an error does less fixed work. The first context layer on a new error (`result.context(..)`) fills the error's own slot inline instead of going through the general layer code, the check for a creation hook is inline with the hook call kept out of line, and dropping an error with at most one layer frees nothing out of line. Instructions per operation on Linux x86_64, before and after, with anyhow's in brackets: `?` from an `io::Error` 197 to 170 (172), `err!("literal")` 195 to 170 (174), `.context("literal")` 281 to 172 (188), three layers 641 to 495 (541); on Linux aarch64 285 to 259 (265), 281 to 258 (263), 356 to 253 (278), 753 to 614 (913).
+
 ---
 
 ## [0.9.3] - 2026-12-03
