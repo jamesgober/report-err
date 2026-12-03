@@ -412,6 +412,9 @@ fn write_report(error: &Error, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     report(error, f, Mode::DEBUG)
 }
 
+/// Links `report` keeps from its first pass.
+const SEEN: usize = 8;
+
 /// Cause `n` is skipped as a repeat (`n` below the 4,096 links `max_chain`
 /// allows). The first 64 causes in one word; the table for the rest is
 /// filled in only for a chain that long, so a report of a short chain does
@@ -461,7 +464,10 @@ pub(crate) fn report(error: &Error, out: &mut dyn Write, mode: Mode) -> fmt::Res
     let mut buffers = Buffers::new(mode);
     let mut prev = Text::None;
     let mut links = 0usize;
-    {
+    // The first links, kept so the second pass does not walk the chain
+    // again (D-096); a longer chain is walked again.
+    let mut seen: [Option<Link<'_>>; SEEN] = [None; SEEN];
+    let truncated = {
         let mut chain = error.chain();
         while let Some(link) = chain.next_link() {
             let cur = buffers.capture(&link, prev, chain.at_end())?;
@@ -472,10 +478,14 @@ pub(crate) fn report(error: &Error, out: &mut dyn Write, mode: Mode) -> fmt::Res
                     printed += 1;
                 }
             }
+            if let Some(slot) = seen.get_mut(links) {
+                *slot = Some(link);
+            }
             prev = cur;
             links += 1;
         }
-    }
+        chain.truncated()
+    };
     // The innermost link's text is still in its buffer (usually the root,
     // the one link the error does not hold as a string), so it is written
     // from there, not formatted a second time.
@@ -492,15 +502,24 @@ pub(crate) fn report(error: &Error, out: &mut dyn Write, mode: Mode) -> fmt::Res
         None => message(out, mode, indent, &LinkText(link)),
     };
 
-    let mut chain = error.chain();
-    if let Some(outer) = chain.next_link() {
+    let mut again = (links > SEEN).then(|| error.chain());
+    let mut at = 0usize;
+    let mut next_link = || match again.as_mut() {
+        Some(chain) => chain.next_link(),
+        None => {
+            let link = seen.get(at).copied().flatten();
+            at += 1;
+            link
+        }
+    };
+    if let Some(outer) = next_link() {
         show(0, &outer, out, "    ")?;
     }
     if printed > 0 {
         out.write_str("\n\nCaused by:")?;
         let mut number = 0usize;
         let mut n = 0usize;
-        while let Some(link) = chain.next_link() {
+        while let Some(link) = next_link() {
             let skipped = skip.get(n);
             n += 1;
             if skipped {
@@ -515,10 +534,8 @@ pub(crate) fn report(error: &Error, out: &mut dyn Write, mode: Mode) -> fmt::Res
             show(n, &link, &mut indented, "")?;
             number += 1;
         }
-    } else {
-        while chain.next_link().is_some() {}
     }
-    if chain.truncated() {
+    if truncated {
         out.write_str("\n    (chain truncated)")?;
     }
 
@@ -993,8 +1010,7 @@ fn may_need_escape(bytes: &[u8]) -> bool {
     // time, and byte by byte only for a word that has a candidate (D-096).
     let mut words = bytes.chunks_exact(8);
     for word in &mut words {
-        let mut eight = [0u8; 8];
-        eight.copy_from_slice(word);
+        let eight: [u8; 8] = word.try_into().unwrap_or_default();
         if word_has_candidate(u64::from_le_bytes(eight)) && word.iter().any(|&b| needs_escape(b)) {
             return true;
         }
@@ -1216,24 +1232,45 @@ struct Indented<'a> {
 
 impl Write for Indented<'_> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
-        for (i, line) in s.split('\n').enumerate() {
-            if !self.started {
-                self.started = true;
-                match self.number {
-                    Some(number) => write!(self.inner, "{number: >5}: ")?,
-                    None => self.inner.write_str("    ")?,
-                }
-            } else if i > 0 {
-                self.inner.write_char('\n')?;
-                if self.number.is_some() {
-                    self.inner.write_str("       ")?;
-                } else {
-                    self.inner.write_str("    ")?;
-                }
+        if !self.started {
+            self.started = true;
+            match self.number {
+                Some(number) => write_number(self.inner, number)?,
+                None => self.inner.write_str("    ")?,
             }
+        }
+        // Most writes are one line: no split needed.
+        if !s.as_bytes().contains(&b'\n') {
+            return self.inner.write_str(s);
+        }
+        let mut lines = s.split('\n');
+        if let Some(first) = lines.next() {
+            self.inner.write_str(first)?;
+        }
+        let indent = if self.number.is_some() {
+            "       "
+        } else {
+            "    "
+        };
+        for line in lines {
+            self.inner.write_char('\n')?;
+            self.inner.write_str(indent)?;
             self.inner.write_str(line)?;
         }
         Ok(())
+    }
+}
+
+/// A cause's number as `{n: >5}: `, without the formatter's padding path.
+fn write_number(out: &mut dyn Write, n: usize) -> fmt::Result {
+    match u32::try_from(n) {
+        Ok(small) if small < 100_000 => {
+            let mut head = *b"     : ";
+            digits_before(&mut head, 5, small);
+            // Only ASCII, so this never fails.
+            out.write_str(core::str::from_utf8(&head).unwrap_or(""))
+        }
+        _ => write!(out, "{n: >5}: "),
     }
 }
 

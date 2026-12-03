@@ -10,6 +10,7 @@ use crate::raw::RawError;
 /// One link of the chain, with its text when it is a string the error holds
 /// (a string context layer, or a message root), so formatting can compare
 /// and print it without formatting it.
+#[derive(Clone, Copy)]
 pub(crate) struct Link<'a> {
     pub(crate) error: &'a (dyn StdError + 'static),
     pub(crate) text: Option<&'a str>,
