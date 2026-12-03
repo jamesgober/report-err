@@ -70,6 +70,14 @@ jobs:
       - name: Base and head in turn
         if: github.event_name == 'pull_request'
         shell: bash
+        env:
+          # Every function starts on a 64-byte boundary and every branch
+          # target that is not reached by falling through on a 32-byte one,
+          # so a change in one function, or in the crate's symbol names, does
+          # not move the code of the others against the cache lines and the
+          # branch predictor. Without it a build that changed only the
+          # version moved rows by up to 12% on the Linux x86_64 runner (D-101).
+          RUSTFLAGS: "-C llvm-args=-align-all-functions=6 -C llvm-args=-align-all-nofallthru-blocks=5"
         run: |
           unset RUST_BACKTRACE RUST_LIB_BACKTRACE
           head="$(git rev-parse HEAD)"
