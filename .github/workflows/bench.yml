@@ -70,6 +70,11 @@ jobs:
       - name: Base and head in turn
         if: github.event_name == 'pull_request'
         shell: bash
+        env:
+          # Every function starts on a 64-byte boundary, so a change in one
+          # function, or in the crate's symbol names, does not move the code
+          # of the others relative to the cache lines (D-101).
+          RUSTFLAGS: "-C llvm-args=-align-all-functions=6"
         run: |
           unset RUST_BACKTRACE RUST_LIB_BACKTRACE
           head="$(git rev-parse HEAD)"
