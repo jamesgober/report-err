@@ -556,9 +556,9 @@ pub(crate) fn report(error: &Error, out: &mut dyn Write, mode: Mode) -> fmt::Res
         }
         if !extras.fields.is_empty() {
             out.write_str("\nFields:")?;
-            for (key, value) in &extras.fields {
+            for (key, value) in extras.fields.iter() {
                 write!(out, "\n    {key} = ")?;
-                message(out, mode, "    ", value)?;
+                message_str(out, mode, "    ", value)?;
             }
         }
     }

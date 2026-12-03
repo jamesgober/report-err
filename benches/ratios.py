@@ -109,19 +109,15 @@ STD_ONLY = (
 # allowance still fails. Each entry is for one pull request: once the base
 # branch has the change, the row is no longer slower, and the entry is
 # removed in the next pull request.
-ACCEPTED = {
-    # `{}` forwards to the root's Display, which 0.9.1 does not touch; only
-    # the Linux x86_64 runner moved, so it is the binary's layout (D-090).
-    "format/B11 display/report-err": (3.5, "D-090"),
-}
+ACCEPTED = {}
 
 
 def ours(title):
     """report-err's own rows: its side of a comparison, or a group only it
     has. The RD-14 model and the std-only reference rows are not report-err's
-    code."""
+    code, and the threaded `load` rows are too noisy to gate."""
     name, lib, _ = split(title)
-    if name.startswith("rd14") or name in STD_ONLY:
+    if name.startswith(("rd14", "load")) or name in STD_ONLY:
         return False
     return lib in ("report-err", "")
 

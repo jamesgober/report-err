@@ -100,8 +100,9 @@ Exit: both migrations green; every surprise fixed or recorded in `docs/MIGRATING
 - [x] The `Code:` line names the severity (`warning`), not its number (0.9.1, D-088).
 - [x] Exit 74 (I/O) at normal severity: define-err keeps exit codes a function of the category (only `DataLoss` is 74), and the caller picks the code with `with_exit_code`, which `exit_code()` already reads first (D-087).
 - [x] `category` reads an `io::Error` only at the root; one below a wrapper is the wrapper's business (D-089).
-- [ ] Compute the facts once per record (today five chain walks more than needed). The catalog index is done (D-079). Needs its own benchmark run, since every accessor shares the lookup path.
-- [ ] An installed creation hook turns 1 allocation into 5. Keep hook fields out of the context extension block, in one `String` with offsets. Deferred from 0.8.1 and 0.9.0: it changes `Extras`'s layout, which needs the allocation and size tables re-measured.
+- [x] Compute the facts once per record: one `summary()` per report instead of about seven chain walks (0.9.2, D-091).
+- [x] The creation hook's fields in one string with offsets: five allocations for any small set of fields, where three fields made seven (0.9.2, D-092). Keeping them out of the extension block altogether is on the 0.11 list.
+- [x] Under load (James, 2026-12-03): the `load` benchmarks, 1 thread up to every core for create, wrap, and report with a reporter installed, a flood, and a slow reporter; no lock or shared write on any of those paths (0.9.2, D-093). Numbers in `dev/READINESS-1.0.md`.
 
 ## v0.11.0 - Beta and release candidates
 Exit: two weeks without an API change; every document checked against the build; James's review done; the pre-1.0 polish below complete.
@@ -129,6 +130,7 @@ Exit: every item below is fixed, or measured again and listed in the readiness n
     - B18 under contention: 1.09 on Linux x86_64 with the system allocator, 1.13 on aarch64 with mimalloc. Measure again with longer runs before treating as real.
     - One-layer `source()` walk and `chain()`: 7% to 39% slower than anyhow (2 to 3 ns), faster from three layers.
   - Every edge case or threat test that a version marked as partial or skipped.
+- [ ] The creation hook's fields out of the context extension block, in a slot on the node: five allocations down to two for a hooked error (D-092). A layout change in `src/raw.rs`: Miri, the size tables, and the allocation tables again.
 - [ ] B11 `{}` on the Linux x86_64 runner moved 14% to 19% in 0.9.1 with no change on its path (D-090); it stays below anyhow. Check it in the tuning pass with a pinned A/B on Linux, and look at what the larger `report()` moved.
 - [ ] The Windows benchmark gate still reports small slowdowns (1 to 3 ns, up to 15%) in every round on identical code, built from one path (D-086): PR #13, docs only, tripped it and passed on a rerun. Find the source (runner core placement, frequency) or require two of three runs.
 - [ ] **Fresh performance tuning pass** over every benchmark of `PLAN.md` 11.1 against anyhow, eyre, and error-stack, on Windows, Linux, and aarch64, with criterion baselines refreshed; each regression or missed target fixed or listed.

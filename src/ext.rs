@@ -190,7 +190,7 @@ pub(crate) struct Extras {
     /// Failures that happened while handling this one; not causes.
     pub(crate) suppressed: Vec<crate::Error>,
     /// Fields the creation hook added.
-    pub(crate) fields: Vec<(&'static str, String)>,
+    pub(crate) fields: Fields,
     /// Errors below this one: children and suppressed errors, and theirs.
     pub(crate) below: u32,
     /// Levels of children and suppressed errors below this one.
@@ -199,6 +199,32 @@ pub(crate) struct Extras {
 
 /// Fields kept per error, as in define-err's record.
 pub(crate) const MAX_FIELDS: usize = 32;
+
+/// The creation hook's fields: every value in one string, and each key with
+/// where its value ends. Two allocations for any number of fields, not one
+/// per field (D-092).
+#[derive(Default)]
+pub(crate) struct Fields {
+    text: String,
+    ends: Vec<(&'static str, u32)>,
+}
+
+impl Fields {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.ends.is_empty()
+    }
+
+    /// Each key with its value, in the order the hook added them.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (&'static str, &str)> + '_ {
+        let mut start = 0;
+        self.ends.iter().map(move |&(key, end)| {
+            let end = end as usize;
+            let value = self.text.get(start..end).unwrap_or("");
+            start = end;
+            (key, value)
+        })
+    }
+}
 
 impl Extras {
     fn room(&self) -> usize {
@@ -222,15 +248,24 @@ impl Extras {
     /// is cut at a character boundary and ends with `...(truncated)`, and the
     /// whole still fits.
     pub(crate) fn format_bounded(&mut self, value: &dyn Display) -> String {
+        self.format_bounded_onto(String::new(), value)
+    }
+
+    /// `format_bounded`, appending to `text`: the budget counts only what is
+    /// appended.
+    fn format_bounded_onto(&mut self, text: String, value: &dyn Display) -> String {
         let room = self.room();
+        let start = text.len();
         let mut out = Bounded {
-            text: String::new(),
-            limit: room,
+            text,
+            limit: start.saturating_add(room),
             cut: false,
         };
         let _ = write!(out, "{value}");
         if out.cut {
-            let mut at = room.saturating_sub(TRUNCATED.len()).min(out.text.len());
+            let mut at = start
+                .saturating_add(room.saturating_sub(TRUNCATED.len()))
+                .min(out.text.len());
             while at > 0 && !out.text.is_char_boundary(at) {
                 at -= 1;
             }
@@ -246,14 +281,26 @@ impl Extras {
     /// Adds a field from the creation hook, within `MAX_FIELDS` and the byte
     /// budget.
     pub(crate) fn add_field(&mut self, key: &'static str, value: &dyn Display) {
-        if self.fields.len() >= MAX_FIELDS || key.len() >= self.room() {
+        if self.fields.ends.len() >= MAX_FIELDS || key.len() >= self.room() {
             self.omitted.fields = self.omitted.fields.saturating_add(1);
             return;
         }
         self.bytes = self.bytes.saturating_add(key.len());
-        let value = self.format_bounded(value);
-        self.bytes = self.bytes.saturating_add(value.len());
-        self.fields.push((key, value));
+        if self.fields.ends.is_empty() {
+            // Room for a few short fields, so a hook that adds three or four
+            // does not grow either buffer.
+            self.fields.ends.reserve(4);
+            self.fields.text.reserve(64);
+        }
+        let text = core::mem::take(&mut self.fields.text);
+        let start = text.len();
+        let text = self.format_bounded_onto(text, value);
+        self.bytes = self.bytes.saturating_add(text.len() - start);
+        // At most `MAX_FIELDS` values within the byte budget, so the end
+        // fits in a `u32` whenever the budget does.
+        let end = u32::try_from(text.len()).unwrap_or(u32::MAX);
+        self.fields.text = text;
+        self.fields.ends.push((key, end));
     }
 
     pub(crate) fn add_attachment(&mut self, attachment: Attachment, size: usize) {
@@ -365,6 +412,41 @@ mod tests {
         assert_eq!(full.format_bounded(&"x"), "");
         extras.add_section(SectionKind::Note, Cow::Owned("ok".to_string()));
         assert_eq!(extras.sections.len(), 1);
+    }
+
+    #[test]
+    fn test_fields_share_one_buffer_and_keep_their_bounds() {
+        // D-092: values in one string; a cut value ends where it was cut,
+        // and the next field starts after it.
+        let mut extras = Extras::default();
+        extras.add_field("a", &"one");
+        extras.add_field("b", &"");
+        extras.add_field("c", &"tw\u{e9}");
+        let got: Vec<_> = extras.fields.iter().collect();
+        assert_eq!(got, [("a", "one"), ("b", ""), ("c", "tw\u{e9}")]);
+        assert_eq!(extras.bytes, "abc".len() + "one".len() + "tw\u{e9}".len());
+
+        // 19 bytes left: the key (1), then "x\u{e9}" (3) and the marker fit.
+        let mut cut = Extras {
+            bytes: limits::max_bytes() - 19,
+            ..Extras::default()
+        };
+        cut.add_field("k", &"x\u{e9}\u{20ac}bcdefghijklmnopqrstuvwxyz");
+        assert_eq!(cut.omitted.truncated_text, 1);
+        let got: Vec<_> = cut.fields.iter().collect();
+        assert_eq!(got, [("k", "x\u{e9}...(truncated)")]);
+        // Nothing left: the next field is counted as omitted, not added.
+        cut.add_field("m", &"y");
+        assert_eq!(cut.fields.iter().count(), 1);
+        assert_eq!(cut.omitted.fields, 1);
+
+        let mut many = Extras::default();
+        for i in 0..MAX_FIELDS + 3 {
+            many.add_field("f", &i);
+        }
+        assert_eq!(many.fields.iter().count(), MAX_FIELDS);
+        assert_eq!(many.fields.iter().last(), Some(("f", "31")));
+        assert_eq!(many.omitted.fields, 3);
     }
 
     #[test]

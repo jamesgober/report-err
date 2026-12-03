@@ -70,10 +70,70 @@ impl Error {
     /// The category when something says what it is: the code, its catalog
     /// entry, the root's `ErrorInfo`, or an `io::Error` root.
     fn known_category(&self) -> Option<Category> {
-        self.facts()
+        self.known_category_from(&self.facts())
+    }
+
+    fn known_category_from(&self, facts: &Facts<'_>) -> Option<Category> {
+        facts
             .category()
             .or_else(|| self.io_category())
             .or_else(|| self.is_panic().then_some(Category::Internal))
+    }
+
+    /// The severity when none was set by hand, from `facts`.
+    fn severity_from(&self, facts: &Facts<'_>, category: Category) -> Severity {
+        facts
+            .severity()
+            .or_else(|| self.is_panic().then_some(Severity::FATAL))
+            .unwrap_or_else(|| category.default_severity())
+    }
+
+    fn kinds_from(&self, facts: &Facts<'_>) -> Kinds {
+        let added = self.raw.extras().map(|e| e.kinds).unwrap_or_default();
+        let mut kinds = added | facts.kinds();
+        if self.is_panic() {
+            kinds |= Kinds::PANIC;
+        }
+        if kinds.is_empty() {
+            Kinds::ERROR
+        } else {
+            kinds
+        }
+    }
+
+    fn public_from(facts: &Facts<'_>, category: Category) -> Option<&'static str> {
+        facts.code?;
+        if let Some(entry) = facts.entry {
+            return Some(entry.public);
+        }
+        if let Some(info) = facts.info {
+            return Some(info.public_message());
+        }
+        Some(category.default_public_message())
+    }
+
+    /// Everything a record and the `Code:` line need, from one walk of the
+    /// chain instead of one per getter (D-091).
+    pub(crate) fn summary(&self) -> Summary {
+        let facts = self.facts();
+        let category = self
+            .known_category_from(&facts)
+            .unwrap_or(Category::Unknown);
+        let severity = match self.raw.severity() {
+            Some(severity) => severity,
+            None => self.severity_from(&facts, category),
+        };
+        Summary {
+            code: facts.code,
+            severity,
+            category,
+            kinds: self.kinds_from(&facts),
+            public: Self::public_from(&facts, category),
+            help: facts
+                .entry
+                .map(|entry| entry.help)
+                .filter(|help| !help.is_empty()),
+        }
     }
 
     #[cfg(feature = "std")]
@@ -153,11 +213,14 @@ impl Error {
     /// ```
     #[must_use]
     pub fn severity(&self) -> Severity {
-        self.raw
-            .severity()
-            .or_else(|| self.facts().severity())
-            .or_else(|| self.is_panic().then_some(Severity::FATAL))
-            .unwrap_or_else(|| self.category().default_severity())
+        if let Some(severity) = self.raw.severity() {
+            return severity;
+        }
+        let facts = self.facts();
+        let category = self
+            .known_category_from(&facts)
+            .unwrap_or(Category::Unknown);
+        self.severity_from(&facts, category)
     }
 
     /// What kind of failure this is: the code's category; else, for an
@@ -190,16 +253,7 @@ impl Error {
     /// ```
     #[must_use]
     pub fn kinds(&self) -> Kinds {
-        let added = self.raw.extras().map(|e| e.kinds).unwrap_or_default();
-        let mut kinds = added | self.facts().kinds();
-        if self.is_panic() {
-            kinds |= Kinds::PANIC;
-        }
-        if kinds.is_empty() {
-            Kinds::ERROR
-        } else {
-            kinds
-        }
+        self.kinds_from(&self.facts())
     }
 
     /// Overrides the severity.
@@ -249,13 +303,10 @@ impl Error {
     pub fn public_message(&self) -> Option<&'static str> {
         let facts = self.facts();
         facts.code?;
-        if let Some(entry) = facts.entry {
-            return Some(entry.public);
-        }
-        if let Some(info) = facts.info {
-            return Some(info.public_message());
-        }
-        Some(self.category().default_public_message())
+        let category = self
+            .known_category_from(&facts)
+            .unwrap_or(Category::Unknown);
+        Self::public_from(&facts, category)
     }
 
     /// Wraps an error like [`Error::new`], and keeps it reachable as
@@ -340,16 +391,26 @@ impl Error {
 
     /// Writes the report's `Code:` line, when a code is known.
     pub(crate) fn code_line(&self) -> Option<CodeLine> {
-        let code = self.code()?;
+        // Most reports have no code: one walk says so, without the rest.
+        self.code()?;
+        let summary = self.summary();
         Some(CodeLine {
-            code,
-            category: self.category(),
-            severity: self.severity(),
-            help: limits::find_code(code)
-                .map(|entry| entry.help)
-                .filter(|help| !help.is_empty()),
+            code: summary.code?,
+            category: summary.category,
+            severity: summary.severity,
+            help: summary.help,
         })
     }
+}
+
+/// What [`Error::summary`] found.
+pub(crate) struct Summary {
+    pub(crate) code: Option<Code>,
+    pub(crate) severity: Severity,
+    pub(crate) category: Category,
+    pub(crate) kinds: Kinds,
+    pub(crate) public: Option<&'static str>,
+    pub(crate) help: Option<&'static str>,
 }
 
 /// The report's `Code: DB-0042 (unavailable, error)` line, and the help of
