@@ -115,9 +115,9 @@ ACCEPTED = {}
 def ours(title):
     """report-err's own rows: its side of a comparison, or a group only it
     has. The RD-14 model and the std-only reference rows are not report-err's
-    code."""
+    code, and the threaded `load` rows are too noisy to gate."""
     name, lib, _ = split(title)
-    if name.startswith("rd14") or name in STD_ONLY:
+    if name.startswith(("rd14", "load")) or name in STD_ONLY:
         return False
     return lib in ("report-err", "")
 

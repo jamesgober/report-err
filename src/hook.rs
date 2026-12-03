@@ -6,6 +6,7 @@ use core::panic::Location;
 
 use define_err::{Annotate, CreationInfo, ErrorRecord, Kinds, TrailEntry, TrailStep};
 
+use crate::codes::Summary;
 use crate::error::Error;
 use crate::format::{ErrorText, Shown};
 use crate::raw::REPORTED;
@@ -100,8 +101,9 @@ impl Error {
         if self.raw.set_flags(REPORTED) & REPORTED != 0 {
             return false;
         }
-        if define_err::would_deliver(self.severity(), self.kinds()) {
-            let record = self.record_with(true, Some(Location::caller()));
+        let summary = self.summary();
+        if define_err::would_deliver(summary.severity, summary.kinds) {
+            let record = self.record_with(true, Some(Location::caller()), &summary);
             define_err::report_record(&record);
         }
         true
@@ -134,20 +136,25 @@ impl Error {
     /// ```
     #[must_use]
     pub fn record(&self) -> ErrorRecord {
-        self.record_with(true, None)
+        self.record_with(true, None, &self.summary())
     }
 
     pub(crate) fn record_with(
         &self,
         handled: bool,
         reported_at: Option<&'static Location<'static>>,
+        summary: &Summary,
     ) -> ErrorRecord {
-        let mut record =
-            ErrorRecord::new(self.code(), self.severity(), self.category(), self.kinds());
+        let mut record = ErrorRecord::new(
+            summary.code,
+            summary.severity,
+            summary.category,
+            summary.kinds,
+        );
         // Public text only from a catalog entry, a `from_info` root, or the
         // category, never from an identity probe found on a link: any
         // `description()` can carry a probe (D-075).
-        if let Some(text) = self.public_message() {
+        if let Some(text) = summary.public {
             record.public = Cow::Borrowed(text);
         }
         let frames = self.raw.frames();
@@ -173,8 +180,8 @@ impl Error {
             record.push_field(key, &section.text);
         }
         if let Some(extras) = self.raw.extras() {
-            for (key, value) in &extras.fields {
-                record.push_field(*key, value);
+            for (key, value) in extras.fields.iter() {
+                record.push_field(key, &value);
             }
         }
         if !self.children().is_empty() {
@@ -228,8 +235,11 @@ impl Error {
 pub fn report_unhandled(error: Error) -> bool {
     if define_err::is_installed() {
         error.raw.set_flags(REPORTED);
-        let record = error.record_with(false, Some(Location::caller()));
-        define_err::report_record(&record);
+        let summary = error.summary();
+        if define_err::would_deliver(summary.severity, summary.kinds) {
+            let record = error.record_with(false, Some(Location::caller()), &summary);
+            define_err::report_record(&record);
+        }
         return true;
     }
     #[cfg(feature = "std")]

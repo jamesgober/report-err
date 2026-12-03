@@ -86,12 +86,14 @@ jobs:
           fi
           # The benchmark executables of one side, built in its own target
           # directory, so neither rebuilds the other.
+          # `load` is left out: its threaded rows move more than 5% with the
+          # runner's scheduling alone.
           executables() {
             cargo bench --manifest-path benches/Cargo.toml --no-run --message-format=json 2>/dev/null | python -c "
           import json, sys
           for line in sys.stdin:
               m = json.loads(line)
-              if m.get('reason') == 'compiler-artifact' and m.get('executable') and 'bench' in m['target']['kind']:
+              if m.get('reason') == 'compiler-artifact' and m.get('executable') and 'bench' in m['target']['kind'] and m['target']['name'] != 'load':
                   print(m['executable'])"
           }
           (cd ../ab && CARGO_TARGET_DIR="$RUNNER_TEMP/base-target" executables) > base.txt
@@ -112,10 +114,12 @@ jobs:
             done
           done
           touch alternated
-      - name: Run B18 with mimalloc
+      - name: Run B18 and the load rows with mimalloc
         if: matrix.platform != 'windows-x86_64'
         shell: bash
-        run: cargo bench --manifest-path benches/Cargo.toml --features mimalloc --bench extra -- contention --warm-up-time 1 --measurement-time 3 --noplot
+        run: |
+          cargo bench --manifest-path benches/Cargo.toml --features mimalloc --bench extra -- contention --warm-up-time 1 --measurement-time 3 --noplot
+          cargo bench --manifest-path benches/Cargo.toml --features mimalloc --bench load -- --warm-up-time 1 --measurement-time 3 --noplot
       - name: Ratios and the gate
         shell: bash
         run: |

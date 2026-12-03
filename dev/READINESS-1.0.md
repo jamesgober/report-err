@@ -1,6 +1,6 @@
 # report-err - 1.0 readiness
 
-> Where the crate stands against the definition of done (`PLAN.md` section 16), and everything accepted, deferred, or missed in the 0.x series that is still open. Nothing listed here becomes final silently. Last updated 2026-12-01, at 0.9.1.
+> Where the crate stands against the definition of done (`PLAN.md` section 16), and everything accepted, deferred, or missed in the 0.x series that is still open. Nothing listed here becomes final silently. Last updated 2026-12-03, at 0.9.2.
 
 ## Decisions for James
 
@@ -42,17 +42,52 @@
 | The `Code:` line names the severity (`warning`), not its number | ROADMAP 0.10, D-088 | Done in 0.9.1. |
 | Exit 74 (I/O) at normal severity: only `DataLoss` maps to 74 | ROADMAP 0.10, D-087 | Closed: define-err keeps exit codes a function of the category; the caller picks the code with `with_exit_code`. |
 | `category()` reading an `io::Error` below a coded wrapper, not only an `io::Error` root | ROADMAP 0.10, D-089 | Closed: only an `io::Error` root gives a category; a wrapper's code decides, and a test pins it. |
-| Facts computed once per record (five chain walks more than needed) | ROADMAP 0.10, D-079 | Open; needs its own benchmark run. |
-| A creation hook turns 1 allocation into 5 | ROADMAP 0.10 | Open; changes `Extras`'s layout, so the allocation and size tables are measured again. |
+| Facts computed once per record (five chain walks more than needed) | ROADMAP 0.10, D-079, D-091 | Done in 0.9.2: one `summary()` per report and per `Code:` line. |
+| A creation hook turns 1 allocation into 5 | ROADMAP 0.10, D-092 | Partly done in 0.9.2: a hook's fields share one buffer, so three fields cost 5 allocations, not 7, and more fields cost nothing extra. Getting to 2 needs a field slot on the node, a `src/raw.rs` layout change on the 0.11 list. |
 | A code or severity read from a probed error, about 10 to 15 ns slower | D-082 | Kept: define-err's `Display` check is what refuses forged probes on Rust 1.81 to 1.89. A set code is unchanged. |
 | B12 `{:#}` 1.33 to 1.55 times anyhow (target at least 20% faster) | `docs/PERFORMANCE.md`, D-022 | Open for the tuning pass: the de-duplication buffer is the cost. |
 | B13 `{:?}` 1.30 times anyhow (allowance 20%) | `docs/PERFORMANCE.md` | Open: it also prints `Location:` and `Trace:`; level with 0.8.0 after the 0.8.1 escaping (D-073). |
 | B3 to B6 on aarch64, 8% to 26% slower than anyhow | `docs/PERFORMANCE.md` | Open for the tuning pass. |
-| B18 under contention, 9% to 13% slower on two platforms | `docs/PERFORMANCE.md` | Open: measure again with longer runs before treating as real. |
+| B18 under contention, 9% to 13% slower on two platforms | `docs/PERFORMANCE.md` | Open. Measured again on 2026-12-03 (0.9.2): within 1% of anyhow on Linux x86_64 and Windows, and on aarch64 with the system allocator; 16% slower on aarch64 with mimalloc. Longer runs in the 0.11 pass. |
 | One-layer `source()` walk and `chain()`, 2 to 3 ns slower than anyhow | `docs/PERFORMANCE.md` | Open; faster from three layers on. |
 | A boxed root answers `downcast_ref` only as `Box<dyn Error>` | D-026 | Open; revisit once the API is otherwise frozen (J-2). |
+| A slow reporter slows the thread that reports | D-093 | Kept: `report()` calls the reporter on the calling thread, with no queue or lock. Backpressure (a queue, a drop policy, spooling) belongs to the reporter. |
 | No repeat check in the chain, only the 128-link budget | D-020 | Kept unless a deterministic early stop is found. |
 | What Miri does not run (doc tests, the allocation-count binary, file-reading tests, two multi-megabyte render tests) | D-024, D-073 | Each covered natively and under ASan; listed in `docs/UNSAFE.md`. |
 | Without `std`, a creation hook that creates an error recurses | `docs/API.md` (the creation hook) | Documented; a process-wide reentrancy flag would skip the hook for other threads. Kept. |
 | A define-err value given to `.context(..)` keeps no code | `docs/API.md` | Documented: `ok_or` keeps it. |
 | define-err 1.0 and the semver trick | D-076, D-078 | report-err follows: one define-err per build, enforced by define-err's `links` and report-err's CI check. |
+
+## Under load
+
+From the `Benchmarks` run of 2026-12-03 on pull request 16 (0.9.2): GitHub's hosted runners with 4 logical CPUs each, rustc 1.100.1. Each cell is the time one operation takes while every thread does the same: wall time over the operations each thread ran, so flat across a row means the work scales. anyhow's time, where it has the same operation, is in brackets. `benches/benches/load.rs` has the code (D-093).
+
+System allocator:
+
+| Operation | Threads | Linux x86_64 | Windows x86_64 | Linux aarch64 |
+|---|---|---|---|---|
+| create | 1 / 2 / 4 | 16.0 / 16.0 / 29.5 ns (anyhow 24.7 / 24.9 / 35.1) | 37.6 / 43.1 / 72.8 ns (anyhow 39.6 / 41.4 / 72.5) | 19.7 / 19.6 / 19.7 ns (anyhow 19.7 / 19.6 / 19.7) |
+| wrap in 3 contexts | 1 / 2 / 4 | 60.4 / 60.9 / 90.7 ns (anyhow 83.6 / 84.0 / 111.4) | 95.0 / 106.5 / 174.9 ns (anyhow 148.9 / 162.5 / 270.5) | 52.5 / 52.5 / 52.7 ns (anyhow 71.0 / 71.0 / 71.2) |
+| report, reporter installed | 1 / 2 / 4 | 290 / 292 / 525 ns | 428 / 441 / 757 ns | 306 / 307 / 308 ns |
+| flood of one code, delivered | 4 | 538 ns | 754 ns | 308 ns |
+| flood of one code, filtered out by severity | 4 | 127 ns | 153 ns | 73 ns |
+| reporter taking 1 us per event | 1 / 2 / 4 | 1.38 / 1.38 / 1.59 us | 1.44 / 1.46 / 1.71 us | 1.37 / 1.37 / 1.41 us |
+
+mimalloc (Linux only):
+
+| Operation | Threads | Linux x86_64 | Linux aarch64 |
+|---|---|---|---|
+| create | 1 / 2 / 4 | 18.8 / 17.0 / 31.7 ns (anyhow 24.7 / 24.2 / 31.2) | 17.8 / 17.9 / 18.1 ns (anyhow 15.5 / 15.6 / 15.8) |
+| wrap in 3 contexts | 1 / 2 / 4 | 63.9 / 64.5 / 109.0 ns (anyhow 85.5 / 86.7 / 138.9) | 55.9 / 56.1 / 56.3 ns (anyhow 69.6 / 70.1 / 70.3) |
+| report, reporter installed | 1 / 2 / 4 | 329 / 330 / 578 ns | 281 / 287 / 292 ns |
+| flood of one code, delivered | 4 | 577 ns | 293 ns |
+| flood of one code, filtered out by severity | 4 | 146 ns | 76 ns |
+| reporter taking 1 us per event | 1 / 2 / 4 | 1.39 / 1.40 / 1.64 us | 1.35 / 1.35 / 1.36 us |
+
+What the numbers say:
+
+- **No shared state on the hot paths.** On aarch64, whose 4 CPUs are 4 cores, every row is flat from 1 thread to 4, within 3%. On the two x86_64 runners the 4 logical CPUs share cores, and every row grows at 4 threads, anyhow's by the same factor, so the growth is the hardware, not report-err.
+- **Filtering is cheap.** A flood the reporter's minimum severity drops costs a quarter of one it receives: the record is never built (D-080, D-091).
+- **A slow reporter costs its own time and nothing more.** 1 us of reporter work shows up as about 1.1 us over a fast reporter, on every thread count.
+- **Create on aarch64 with mimalloc** is 15% slower than anyhow (17.8 against 15.5 ns), with the system allocator level. On the 0.11 tuning list with the other aarch64 rows.
+

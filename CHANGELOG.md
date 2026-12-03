@@ -13,7 +13,29 @@
 
 ---
 
-## [0.9.1] - 2026-11-29
+## [0.9.2] - 2026-12-03
+
+### Changed
+
+- Reporting an error works out its code, severity, category, kinds, and
+  public text in one pass over the chain. It used to walk the chain about
+  seven times per report.
+- A creation hook's fields share one buffer. A hook that adds three fields
+  now costs five allocations per error instead of seven, and adding more
+  short fields costs nothing extra.
+- `report_unhandled` checks the reporter's filters before it builds the
+  record, as `report()` already did.
+
+### Added
+
+- Benchmarks under load (`benches/benches/load.rs`): creating, wrapping, and
+  reporting errors from one thread up to every core with a reporter
+  installed, a flood of one code, and a slow reporter. None of these paths
+  takes a lock or writes shared memory.
+
+---
+
+## [0.9.1] - 2026-12-03
 
 ### Changed
 
@@ -417,7 +439,8 @@ The scaffold and the plan. No functional code yet.
   cases, open decisions, and the decision log D-001 to D-008),
   `dev/DIRECTIVES.md`, and `dev/ROADMAP.md`.
 
-[Unreleased]: https://github.com/jamesgober/report-err/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/jamesgober/report-err/compare/v0.9.2...HEAD
+[0.9.2]: https://github.com/jamesgober/report-err/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/jamesgober/report-err/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/jamesgober/report-err/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/jamesgober/report-err/compare/v0.8.0...v0.8.1
