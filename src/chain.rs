@@ -5,7 +5,7 @@ use core::iter::FusedIterator;
 
 use crate::frame::FrameValue;
 use crate::limits;
-use crate::raw::RawError;
+use crate::raw::{Frame, RawError};
 
 /// One link of the chain, with its text when it is a string the error holds
 /// (a string context layer, or a message root), so formatting can compare
@@ -38,6 +38,8 @@ pub struct Chain<'a> {
     raw: &'a RawError,
     /// Context layers not yet yielded; the next one is `frames - 1`.
     frames: usize,
+    /// That layer, reached from the one before through its link inward.
+    layer: Option<&'a Frame>,
     /// The next link after the context layers.
     next: Option<&'a (dyn StdError + 'static)>,
     /// Links yielded so far.
@@ -54,9 +56,11 @@ pub struct Chain<'a> {
 impl<'a> Chain<'a> {
     pub(crate) fn new(raw: &'a RawError) -> Chain<'a> {
         let root: &'a (dyn StdError + 'static) = raw.root();
+        let frames = raw.frames();
         Chain {
             raw,
-            frames: raw.frames(),
+            frames,
+            layer: frames.checked_sub(1).and_then(|outer| raw.frame(outer)),
             next: Some(root),
             at_root: true,
             yielded: 0,
@@ -115,7 +119,8 @@ impl<'a> Chain<'a> {
         }
         if self.frames > 0 {
             self.frames -= 1;
-            let frame = self.raw.frame(self.frames)?;
+            let frame = self.layer?;
+            self.layer = frame.inward();
             self.yielded += 1;
             if !TEXT {
                 return Some(Link {
@@ -220,6 +225,35 @@ mod tests {
         fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
             DEEP.get(self.0 + 1)
                 .map(|d| d as &(dyn core::error::Error + 'static))
+        }
+    }
+
+    #[test]
+    fn test_chain_matches_the_source_walk_at_every_depth() {
+        // Inline slots, the spill vector, and past `max_frames` (64), where
+        // middle layers are dropped and links rewritten (D-097).
+        for layers in (0..=40).chain([63, 64, 65, 100]) {
+            let mut error = Error::new(Deep(190));
+            for i in 0..layers {
+                error = error.context(alloc::format!("layer {i}"));
+            }
+            let mut by_source = Vec::new();
+            let mut cur: Option<&(dyn core::error::Error + 'static)> = Some(&*error);
+            while let Some(link) = cur {
+                by_source.push(link.to_string());
+                cur = link.source();
+            }
+            let by_chain: Vec<_> = error.chain().map(|l| l.to_string()).collect();
+            assert_eq!(by_chain, by_source, "{layers} layers");
+            let mut chain = error.chain();
+            let mut texts = Vec::new();
+            while let Some(link) = chain.next_link() {
+                if let Some(text) = link.text {
+                    assert_eq!(text, link.error.to_string());
+                }
+                texts.push(link.error.to_string());
+            }
+            assert_eq!(texts, by_source, "{layers} layers, next_link");
         }
     }
 

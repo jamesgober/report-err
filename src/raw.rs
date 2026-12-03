@@ -791,6 +791,21 @@ impl Drop for Header {
     }
 }
 
+impl Frame {
+    /// The next layer inward; `None` when the next link is the root. One
+    /// load, for `Chain`, which walks the layers this way (D-097).
+    pub(crate) fn inward(&self) -> Option<&Frame> {
+        let link = self.link.as_ptr();
+        if (link as usize) & 1 == 1 {
+            return None;
+        }
+        // SAFETY: I-12, I-13: as in `source`: the link is the next frame
+        // inward, initialised and owned by the same node; the reference covers
+        // that frame only and lives as `self` does.
+        Some(unsafe { &*link })
+    }
+}
+
 impl StdError for Frame {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         let link = self.link.as_ptr();
