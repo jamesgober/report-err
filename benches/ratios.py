@@ -109,12 +109,7 @@ STD_ONLY = (
 # allowance still fails. Each entry is for one pull request: once the base
 # branch has the change, the row is no longer slower, and the entry is
 # removed in the next pull request.
-ACCEPTED = {
-    # PR #21: each row failed one of two runs on the Linux x86_64 runner and
-    # was noise in the other; neither path is changed (D-100).
-    "format/B13 report, 1 layer/report-err": (12.0, "D-100"),
-    "collect/B16 collect_all, 1% failing": (5000.0, "D-100"),
-}
+ACCEPTED = {}
 
 
 def ours(title):
