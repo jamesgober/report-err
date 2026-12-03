@@ -10,7 +10,7 @@ What report-err costs, measured against anyhow 1.0.104, eyre 0.6.14 (its default
 - **Where.** In CI, by the `Benchmarks` workflow (`.github/workflows/bench.yml`), on GitHub's hosted runners: Linux x86_64 (`ubuntu-latest`), Windows x86_64 (`windows-latest`), and Linux aarch64 (`ubuntu-24.04-arm`). Each run writes the runner's CPU, OS, and rustc version to its summary; the figures below are from the run named under each table.
 - **What is compared.** Every figure in brackets is a ratio: report-err's median time over the other library's, measured in the same run on the same runner. A busy or slow runner moves both sides, so the ratio holds where absolute times do not. Below 1.00, report-err is faster.
 - **Build.** `cargo bench` on stable Rust, `opt-level = 3`, fat LTO, one codegen unit; the system allocator (B18 also with mimalloc, except on Windows); backtraces off except in B14. criterion 0.8, 1 s warm-up, 3 s measurement.
-- **The code.** `benches/benches/compare.rs` (B1 to B13, the same operation written the usual way in each library), `extra.rs` (B15 to B18, code reads), `backtrace.rs` (B14, a binary of its own because backtraces must be turned on before anything captures), `rd14.rs` (the RD-14 model). `benches/ratios.py` turns criterion's results into the tables.
+- **The code.** `benches/benches/compare.rs` (B1 to B13, the same operation written the usual way in each library), `extra.rs` (B15 to B18, code reads), `backtrace.rs` (B14, a binary of its own because backtraces must be turned on before anything captures), `rd14.rs` (the RD-14 model), `load.rs` (threads, see "Under load"). `benches/ratios.py` turns criterion's results into the tables.
 - **Allocation counts** are not inferred from times: `tests/alloc.rs` counts them with a counting global allocator, one test per claim.
 - **The regression gate.** On a pull request the workflow measures the base branch and the change in turn, three times each, on the same runner, and fails when one of report-err's own times is more than 5% and more than 1 ns slower than the base's median in all three rounds (D-065). The two B16 rows that time only the standard library's `collect` are a reference, not gated (D-071). A single comparison failed four runs in a row on a different row and platform each time: shared runners and code alignment move a row by 5% to 20% between builds and between minutes. A slowdown in one or two rounds is printed, not failed. It runs when the base branch has the same suite (D-058). On a quiet machine, the strict form is criterion's own comparison of one base run with one run of the change, failing at 5% at the lower end of the 95% confidence interval (`benches/ratios.py` explains both). A stored ratio cannot be the gate on its own: the hosted runners do not keep one CPU model from run to run, and the shortest rows moved by 30% between runs of the same code. `benches/baseline.json` keeps every ratio for each platform as measured for 0.6.0, and a ratio more than 5% above it is printed as a warning (D-056).
 
@@ -128,3 +128,23 @@ Not adopted (D-053): the rule was a gain of at least 20% on every platform, and 
 | `code()` found under 3 layers | 32.9 / 24.7 / 38.5 ns |
 | `severity()` found under 3 layers | 40.3 / 29.7 / 49.8 ns |
 | `report()` with no reporter installed | 17.7 / 19.7 / 18.7 ns |
+
+## Under load
+
+`benches/benches/load.rs` runs create, wrap, and report on 1, 2, 4, ... threads up to every core with a reporter installed, a flood of one code (delivered, and filtered out by the reporter's minimum severity), and a reporter that takes a microsecond per event, with the system allocator and with mimalloc. Each row is the time one operation takes while every thread does the same, so a flat row means the work scales. These rows are not in the regression gate: thread scheduling on a shared runner moves them more than 5%.
+
+From the `Benchmarks` run of 2026-12-03 on pull request 16 (0.9.2), system allocator, 1 / 2 / 4 threads:
+
+| Operation | Linux x86_64 | Windows x86_64 | Linux aarch64 |
+|---|---|---|---|
+| create | 16.0 / 16.0 / 29.5 ns | 37.6 / 43.1 / 72.8 ns | 19.7 / 19.6 / 19.7 ns |
+| the same in anyhow | 24.7 / 24.9 / 35.1 ns | 39.6 / 41.4 / 72.5 ns | 19.7 / 19.6 / 19.7 ns |
+| wrap in 3 contexts | 60.4 / 60.9 / 90.7 ns | 95.0 / 106.5 / 174.9 ns | 52.5 / 52.5 / 52.7 ns |
+| the same in anyhow | 83.6 / 84.0 / 111.4 ns | 148.9 / 162.5 / 270.5 ns | 71.0 / 71.0 / 71.2 ns |
+| report, reporter installed | 290 / 292 / 525 ns | 428 / 441 / 757 ns | 306 / 307 / 308 ns |
+| flood, 4 threads, delivered | 538 ns | 754 ns | 308 ns |
+| flood, 4 threads, filtered out | 127 ns | 153 ns | 73 ns |
+| reporter taking 1 us per event | 1.38 / 1.38 / 1.59 us | 1.44 / 1.46 / 1.71 us | 1.37 / 1.37 / 1.41 us |
+
+The aarch64 runner's 4 CPUs are 4 cores, and there every row is flat. The x86_64 runners' 4 logical CPUs share cores, so every row grows at 4 threads, anyhow's by the same factor. None of these paths takes a lock or writes memory another thread reads: an error's flags are its own, the limits and catalogs are written once, the reporter and its filters are one load each in define-err, and the reporter is called on the thread that reports. The allocator is the only thing threads share. A reporter that does slow work slows only the thread that reports; queueing and dropping under pressure are the reporter's job.
+
