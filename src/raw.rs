@@ -803,24 +803,40 @@ impl Drop for RawError {
     }
 }
 
+/// Inlined into each node's drop, so a node with at most one layer and no
+/// extension block frees nothing out of line (D-098).
 impl Drop for Header {
+    #[inline]
     fn drop(&mut self) {
-        let count = self.frames as usize;
-        if count >= 1 {
+        if self.frames >= 1 {
             // SAFETY: `frames >= 1`, so `first` is initialised; dropped once.
             unsafe { self.first.assume_init_drop() };
         }
         if let Some(ext) = self.ext.take() {
-            // SAFETY: I-4: the block came from `Box::leak` and is freed once.
-            let mut block = unsafe { Box::from_raw(ext.as_ptr()) };
-            let used = count.saturating_sub(1).min(INLINE);
-            for slot in block.inline.iter_mut().take(used) {
-                // SAFETY: the first `used` inline slots are initialised.
-                unsafe { slot.assume_init_drop() };
-            }
-            // The spill vector drops its own frames with the box.
+            // SAFETY: I-4: the block came from `Box::leak` in `ext_or_alloc`
+            // and was just taken out of the header, so it is freed once.
+            unsafe { drop_ext(ext, self.frames as usize) };
         }
     }
+}
+
+/// Frees the extension block of a node that held `count` layers.
+///
+/// # Safety
+///
+/// `ext` came from `Box::leak` in `ext_or_alloc`, no header points to it any
+/// more, and its first `count - 1` inline slots (at most `INLINE`) are
+/// initialised (I-4).
+#[inline(never)]
+unsafe fn drop_ext(ext: NonNull<Ext>, count: usize) {
+    // SAFETY: the caller's contract: a leaked block, freed once.
+    let mut block = unsafe { Box::from_raw(ext.as_ptr()) };
+    let used = count.saturating_sub(1).min(INLINE);
+    for slot in block.inline.iter_mut().take(used) {
+        // SAFETY: the first `used` inline slots are initialised.
+        unsafe { slot.assume_init_drop() };
+    }
+    // The spill vector drops its own frames with the box.
 }
 
 impl StdError for Frame {
