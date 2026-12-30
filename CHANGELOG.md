@@ -13,6 +13,20 @@
 
 ---
 
+## [0.9.5] - 2026-12-30
+
+### Fixed
+
+- When the frame budget removes a context layer, the layer is now dropped after the error's layer count and links are updated, not before.
+- Freeing an error goes on dropping its other context layers when one context value panics in `Drop`, instead of leaking them.
+
+### Changed
+
+- If a second value panics in `Drop` while the first panic unwinds, the process aborts, as with a `Vec`; before, the second value was leaked.
+- Freeing an error costs more than in 0.9.4: 8 more instructions for an error without context, 25 for one with three layers (x86_64, callgrind), which is 1 to 3 ns more for each error freed, up to 7 ns for three layers on Windows. With 64 threads creating and dropping errors at once on the system allocator (Linux x86_64), the benchmark is about 7 to 10% slower. To be won back in 0.9.6.
+
+---
+
 ## [0.9.4] - 2026-12-03
 
 ### Changed
@@ -460,7 +474,8 @@ The scaffold and the plan. No functional code yet.
   cases, open decisions, and the decision log D-001 to D-008),
   `dev/DIRECTIVES.md`, and `dev/ROADMAP.md`.
 
-[Unreleased]: https://github.com/jamesgober/report-err/compare/v0.9.4...HEAD
+[Unreleased]: https://github.com/jamesgober/report-err/compare/v0.9.5...HEAD
+[0.9.5]: https://github.com/jamesgober/report-err/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/jamesgober/report-err/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/jamesgober/report-err/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/jamesgober/report-err/compare/v0.9.1...v0.9.2

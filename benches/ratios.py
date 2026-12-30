@@ -109,7 +109,20 @@ STD_ONLY = (
 # allowance still fails. Each entry is for one pull request: once the base
 # branch has the change, the row is no longer slower, and the entry is
 # removed in the next pull request.
-ACCEPTED = {}
+ACCEPTED = {
+    # D-106: freeing an error goes on past a panicking `Drop` (I-16), from a
+    # guard: 8 instructions a drop, 25 for three layers. Out in 0.9.6.
+    "create/B3 question mark/report-err": (3.0, "D-106"),
+    "codes/coded literal": (3.0, "D-106"),
+    "hook/B15 report with no reporter": (3.0, "D-106"),
+    "context/B6 context on result/report-err": (5.0, "D-106"),
+    "context/B7 context after ?/report-err": (5.0, "D-106"),
+    "context/B8 create + layers/report-err/3": (3.0, "D-106"),
+    "context/B9 drop of 3 layers/report-err": (10.0, "D-106"),
+    # D-106: slower in 9 of 9 rounds on linux-x86_64, about 7 to 10%; the ns
+    # follow the runner's load (13 to 27 seen). Cause unknown, taken as real.
+    "contention (system)/B18 64 threads/report-err": (50.0, "D-106"),
+}
 
 
 def ours(title):

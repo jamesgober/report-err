@@ -3,7 +3,7 @@
 //! context layers whose `source()` links make a real cause chain.
 //!
 //! Nothing outside this module touches a raw pointer. Every `unsafe` block
-//! names the invariant it relies on (`docs/UNSAFE.md`, I-1 to I-13). The
+//! names the invariant it relies on (`docs/UNSAFE.md`, I-1 to I-16). The
 //! rules that keep the context store sound under both of Miri's aliasing
 //! models:
 //!
@@ -253,13 +253,15 @@ unsafe fn take_node<P>(node: NonNull<Header>, out: NonNull<u8>) {
     // SAFETY: I-5: the payload is initialised and read exactly once; the node
     // is freed below without dropping it again.
     let payload = unsafe { ptr::read(field) };
-    // SAFETY: the caller guarantees `out` is valid for a write of a `P`.
-    unsafe { out.cast::<P>().as_ptr().write(payload) };
     // SAFETY: I-4, I-5: `ManuallyDrop<P>` has the layout of `P`, so the node is
     // freed with its own layout while the payload, already moved, is not dropped.
     let mut node = unsafe { Box::from_raw(node.cast::<Node<ManuallyDrop<P>>>()) };
+    // The layers go first: if one panics in `Drop`, unwinding still drops
+    // `payload` and frees the node (I-16).
     node.header.release();
     drop(node);
+    // SAFETY: the caller guarantees `out` is valid for a write of a `P`.
+    unsafe { out.cast::<P>().as_ptr().write(payload) };
 }
 
 /// The vtable of a node with payload `P` that downcasts as `U` (I-2, I-6).
@@ -700,16 +702,15 @@ impl RawError {
         }
         let Some(ext) = self.header().ext else { return };
         let ext = ext.as_ptr();
-        let was_value = self
-            .frame(index)
-            .is_some_and(|f| matches!(f.value, FrameValue::Value(_)));
-        if index - 1 < INLINE {
+        // The removed frame is moved out and dropped last, once the counts
+        // and links are right again: its value's `Drop` is user code (I-16).
+        let removed = if index - 1 < INLINE {
             // SAFETY: I-3: a projection to the inline slots.
             let inline = unsafe { addr_of_mut!((*ext).inline) }.cast::<MaybeUninit<Frame>>();
             let slot = inline.wrapping_add(index - 1);
             // SAFETY: the slot is initialised (`index < frames`); its frame is
-            // dropped here and the slot refilled below.
-            unsafe { ptr::drop_in_place(slot.cast::<Frame>()) };
+            // moved out once and the slot refilled below.
+            let removed = unsafe { ptr::read(slot.cast::<Frame>()) };
             let used = (count - 1).min(INLINE);
             let after = used - index;
             // SAFETY: shifts the initialised slots after `slot` down by one,
@@ -725,17 +726,21 @@ impl RawError {
                         .write(MaybeUninit::new(moved))
                 };
             }
+            removed
         } else {
             let spill = spill_mut(ext);
             let at = index - 1 - INLINE;
-            if at < spill.len() {
-                drop(spill.remove(at));
+            if at >= spill.len() {
+                return;
             }
-        }
+            spill.remove(at)
+        };
+        let was_value = matches!(removed.value, FrameValue::Value(_));
         let header = self.header_mut();
         header.frames = header.frames.saturating_sub(1);
         header.values = header.values.saturating_sub(u16::from(was_value));
         self.relink_from(index);
+        drop(removed);
     }
 
     /// Rewrites the link of every layer from `start` outward.
@@ -819,15 +824,36 @@ impl Header {
         let count = self.frames as usize;
         self.frames = 0;
         self.values = 0;
+        // The guard frees the block when it goes out of scope, also when the
+        // first layer panics in `Drop`, so nothing is leaked (I-16). The first
+        // layer is dropped in place, before the block's layers, as before.
+        let _block = BlockGuard {
+            ext: self.ext.take(),
+            count,
+        };
         if count >= 1 {
             // SAFETY: `frames` was at least 1, so `first` is initialised; it
             // is dropped once, since `frames` is now 0.
             unsafe { self.first.assume_init_drop() };
         }
-        if let Some(ext) = self.ext.take() {
+    }
+}
+
+/// Frees an extension block taken out of its header when it goes out of
+/// scope, whether `release` returns or unwinds.
+struct BlockGuard {
+    ext: Option<NonNull<Ext>>,
+    count: usize,
+}
+
+impl Drop for BlockGuard {
+    #[inline]
+    fn drop(&mut self) {
+        if let Some(ext) = self.ext {
             // SAFETY: I-4: the block came from `Box::leak` in `ext_or_alloc`
-            // and was just taken out of the header, so it is freed once.
-            unsafe { drop_ext(ext, count) };
+            // and was taken out of the header by `release`, so it is freed
+            // once, here.
+            unsafe { drop_ext(ext, self.count) };
         }
     }
 }
@@ -844,11 +870,12 @@ unsafe fn drop_ext(ext: NonNull<Ext>, count: usize) {
     // SAFETY: the caller's contract: a leaked block, freed once.
     let mut block = unsafe { Box::from_raw(ext.as_ptr()) };
     let used = count.saturating_sub(1).min(INLINE);
-    for slot in block.inline.iter_mut().take(used) {
-        // SAFETY: the first `used` inline slots are initialised.
-        unsafe { slot.assume_init_drop() };
-    }
-    // The spill vector drops its own frames with the box.
+    let frames = ptr::slice_from_raw_parts_mut(block.inline.as_mut_ptr().cast::<Frame>(), used);
+    // SAFETY: the first `used` inline slots are initialised, and dropped once
+    // here. A slice's drop goes on to the rest if one element panics, and
+    // unwinding then frees the box with the spill vector, which does the
+    // same for its frames (I-16).
+    unsafe { ptr::drop_in_place(frames) };
 }
 
 impl StdError for Frame {
@@ -986,6 +1013,17 @@ mod tests {
         want.extend([10, 11]);
         want.reverse();
         assert_eq!(walk(&raw), expected(want.into_iter()));
+    }
+
+    #[test]
+    fn test_raw_max_frames_keeps_the_order_of_the_newest_layers() {
+        // Budgets with two or more layers above the removed one.
+        for max in [11, 12, 16, 64] {
+            let raw = build(max + 10, max);
+            assert_eq!((raw.frames(), raw.omitted()), (max, 10));
+            let kept = (0..KEEP_INNER).chain(KEEP_INNER + 10..max + 10);
+            assert_eq!(walk(&raw), expected(kept.rev()), "max = {max}");
+        }
     }
 
     #[test]
@@ -1155,6 +1193,175 @@ mod tests {
         raw.push_frame(here(), FrameValue::new("b"), 64);
         let result = std::panic::catch_unwind(core::panic::AssertUnwindSafe(move || drop(raw)));
         assert!(result.is_err());
+    }
+
+    /// A context value whose first drop panics; every drop is counted.
+    #[cfg(feature = "std")]
+    struct PanicsOnFirstDrop(&'static AtomicUsize);
+
+    #[cfg(feature = "std")]
+    impl Display for PanicsOnFirstDrop {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str("panics on drop")
+        }
+    }
+
+    #[cfg(feature = "std")]
+    impl Drop for PanicsOnFirstDrop {
+        fn drop(&mut self) {
+            if self.0.fetch_add(1, Ordering::SeqCst) == 0 {
+                panic!("context drop");
+            }
+        }
+    }
+
+    /// Builds an error under `budget` with `pushes` layers, the one at
+    /// `position` holding a value that panics in `Drop`, then frees it with
+    /// `finish`; the value must be dropped exactly once, whichever step
+    /// (a budget removal or the free) runs its `Drop`.
+    #[cfg(feature = "std")]
+    fn panicking_layer(
+        drops: &'static AtomicUsize,
+        budget: usize,
+        pushes: usize,
+        position: usize,
+        finish: fn(RawError),
+    ) {
+        extern crate std;
+        drops.store(0, Ordering::SeqCst);
+        let result = std::panic::catch_unwind(core::panic::AssertUnwindSafe(move || {
+            // A root on the heap, so a leaked payload shows under Miri.
+            let mut raw = RawError::from_message(String::from("root"), here());
+            for i in 0..pushes {
+                if i == position {
+                    raw.push_frame(here(), FrameValue::new(PanicsOnFirstDrop(drops)), budget);
+                } else {
+                    raw.push_frame(here(), FrameValue::new(format!("layer {i}")), budget);
+                }
+            }
+            finish(raw);
+        }));
+        assert!(result.is_err(), "budget {budget}, position {position}");
+        assert_eq!(
+            drops.load(Ordering::SeqCst),
+            1,
+            "budget {budget}, position {position}"
+        );
+    }
+
+    /// I-16 at every budget from 2 to 8 and every position, for both ways
+    /// an error is freed: `drop` and `take`.
+    #[cfg(feature = "std")]
+    #[test]
+    fn test_raw_budget_value_drop_at_every_position() {
+        static DROPS: AtomicUsize = AtomicUsize::new(0);
+        for budget in 2..=8 {
+            let pushes = budget + 3;
+            for position in 0..pushes {
+                panicking_layer(&DROPS, budget, pushes, position, drop);
+                panicking_layer(&DROPS, budget, pushes, position, |raw| {
+                    let _ = raw.take::<String>();
+                });
+            }
+        }
+    }
+
+    /// The same for the default budget and a spilled layer: no removal, so
+    /// the value is dropped when the error is freed, from any slot.
+    #[cfg(feature = "std")]
+    #[test]
+    fn test_raw_value_drop_in_every_slot() {
+        static DROPS: AtomicUsize = AtomicUsize::new(0);
+        for position in 0..12 {
+            panicking_layer(&DROPS, 64, 12, position, drop);
+        }
+        // Budget 12: layer 8, the first above the kept inner eight, is
+        // removed from the spill vector.
+        panicking_layer(&DROPS, 12, 13, 8, drop);
+    }
+
+    /// Counts the drops of each layer by number; the one named panics.
+    #[cfg(feature = "std")]
+    struct CountedLayer {
+        id: usize,
+        counts: alloc::sync::Arc<[AtomicUsize]>,
+        panics: bool,
+    }
+
+    #[cfg(feature = "std")]
+    impl Display for CountedLayer {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(f, "layer {}", self.id)
+        }
+    }
+
+    #[cfg(feature = "std")]
+    impl Drop for CountedLayer {
+        fn drop(&mut self) {
+            if let Some(count) = self.counts.get(self.id) {
+                count.fetch_add(1, Ordering::SeqCst);
+            }
+            if self.panics {
+                panic!("layer drop");
+            }
+        }
+    }
+
+    /// Every layer, not only the panicking one, is dropped exactly once, over
+    /// a plain, a zero-sized, and an over-aligned root, inline and spilled.
+    #[cfg(feature = "std")]
+    #[test]
+    fn test_raw_every_layer_is_dropped_once_when_one_panics() {
+        extern crate std;
+
+        fn run<E: StdError + Send + Sync + 'static>(
+            root: fn() -> E,
+            budget: usize,
+            pushes: usize,
+            position: usize,
+            take: bool,
+        ) {
+            let counts: alloc::sync::Arc<[AtomicUsize]> =
+                (0..pushes).map(|_| AtomicUsize::new(0)).collect();
+            let given = counts.clone();
+            let result = std::panic::catch_unwind(core::panic::AssertUnwindSafe(move || {
+                let mut raw = RawError::from_error(root(), here());
+                for id in 0..pushes {
+                    let layer = CountedLayer {
+                        id,
+                        counts: given.clone(),
+                        panics: id == position,
+                    };
+                    raw.push_frame(here(), FrameValue::new(layer), budget);
+                }
+                if take {
+                    drop(raw.take::<E>());
+                } else {
+                    drop(raw);
+                }
+            }));
+            assert!(result.is_err());
+            let counts: vec::Vec<usize> = counts.iter().map(|c| c.load(Ordering::SeqCst)).collect();
+            let made = counts.iter().rposition(|c| *c > 0).unwrap_or(0);
+            assert!(
+                made >= position && counts.iter().take(made + 1).all(|c| *c == 1),
+                "budget {budget}, position {position}, take {take}: {counts:?}"
+            );
+        }
+
+        for (budget, pushes) in [(2, 4), (4, 6), (5, 7), (6, 8), (9, 11), (12, 14), (64, 11)] {
+            for position in 0..pushes {
+                for take in [false, true] {
+                    run(|| Root("root"), budget, pushes, position, take);
+                }
+            }
+        }
+        for position in 0..7 {
+            for take in [false, true] {
+                run(|| Zst, 64, 7, position, take);
+                run(|| Align64(1), 5, 7, position, take);
+            }
+        }
     }
 
     #[test]

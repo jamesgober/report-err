@@ -1,6 +1,6 @@
 # report-err - 1.0 readiness
 
-> Where the crate stands against the definition of done (`PLAN.md` section 16), and everything accepted, deferred, or missed in the 0.x series that is still open. Nothing listed here becomes final silently. Last updated 2026-12-03, at 0.9.4.
+> Where the crate stands against the definition of done (`PLAN.md` section 16), and everything accepted, deferred, or missed in the 0.x series that is still open. Nothing listed here becomes final silently. Last updated 2026-12-30, at 0.9.5.
 
 ## Decisions for James
 
@@ -25,7 +25,7 @@
 | 6. Counting-allocator proofs; 8-hour soak without growth | Done at 0.7 (D-061); re-run with the 0.11 polish pass. |
 | 7. `docs/PERFORMANCE.md`; each target met or a reviewed reason | Partly: the misses below are open for the tuning pass. |
 | 8. Zero third-party runtime dependencies; deny and audit clean | Done; checked by CI on every push. |
-| 9. `unsafe` only in `src/raw.rs`, invariants tested, Miri and ASan clean | Done: I-1 to I-15 (I-15 added in 0.8.1 for the boxed root's `DerefMut`); Miri under both models and ASan run on every push. A line-by-line pass over `src/raw.rs` is on the 0.11 list. |
+| 9. `unsafe` only in `src/raw.rs`, invariants tested, Miri and ASan clean | Done: I-1 to I-16 (I-15 added in 0.8.1 for the boxed root's `DerefMut`, I-16 in 0.9.5 for the order of the frame budget's removal); Miri under both models and ASan run on every push. A line-by-line pass over `src/raw.rs` is on the 0.11 list. |
 | 10. `Result<(), Error>` is one word | Done; asserted at compile time. |
 | 11. `no_std` + `alloc` on `thumbv7em-none-eabihf` | Done; built in CI on stable and 1.81. |
 | 12. The compiler migrated and green; anyhow parity suite green | Parity suite green. The migration waits on J-1. |
