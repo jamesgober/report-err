@@ -123,14 +123,14 @@ Exit: every item below is fixed, or measured again and listed in the readiness n
   - D-027 (`Trace:` printed only when the error travelled) and D-028 (`None` with a section becomes `no value`): confirm with real use from the 0.8 migrations.
   - RD-14 (one-allocation formatted messages): not adopted at 0.6 (D-053); measure again if the formatting path changes.
   - The 11.1 targets 0.6.0 missed (`docs/PERFORMANCE.md`), each to be fixed or measured again with its reason:
-    - B12 `{:#}`: 1.33 / 1.55 / 1.51 times anyhow (target at least 20% faster). The de-duplication buffer (D-022) is the cost; look for a check that needs no copy of the root's text and does not format it twice (the bufferless matcher tried at 0.6 formatted it twice and was slower, D-052).
-    - B13 `{:?}`: 1.30 / 1.31 times anyhow (allowance 20%); 4.0 to 4.2 times for a one-layer error, which prints `Location:` where anyhow prints nothing. Profile the report's writes; consider one pass that both de-duplicates and writes.
+    - B12 `{:#}`: decided (D-103). The de-duplication stays and the target is within 2 times anyhow, an accepted exception (1.34 / 1.50 / 1.91 at 0.9.3).
+    - B13 `{:?}`: met at 0.9.3 over three layers (0.97 / 1.15 / 1.13). The one-layer report, about 3.2 times anyhow's instructions, is accepted (D-104): the `Location:` line, the repeat check, and the control-character scan.
     - B9 drop and B8 create: met at 0.6 (0.58 to 0.72, 0.64 to 0.91); keep both under the gate and confirm on a quiet run.
     - B3 to B6 on aarch64: 1.11, 1.09, 1.08, 1.26 against "within 5%"; B8 with 3 layers on aarch64 0.91 against "at least 20% faster". Look at the creation path's code generation on aarch64 (the location store and the backtrace check).
     - B18 under contention: 1.09 on Linux x86_64 with the system allocator, 1.13 on aarch64 with mimalloc. Measure again with longer runs before treating as real.
     - One-layer `source()` walk and `chain()`: 7% to 39% slower than anyhow (2 to 3 ns), faster from three layers.
   - Every edge case or threat test that a version marked as partial or skipped.
-- [ ] The creation hook's fields out of the context extension block, in a slot on the node: five allocations down to two for a hooked error (D-092). A layout change in `src/raw.rs`: Miri, the size tables, and the allocation tables again.
+- [x] The creation hook's fields out of the extras: five allocations down to two for a hooked error, with the first four fields kept in the extension block rather than a header slot (D-102). Miri under both models; size and allocation tables updated.
 - [ ] B11 `{}` on the Linux x86_64 runner moved 14% to 19% in 0.9.1 with no change on its path (D-090); it stays below anyhow. Check it in the tuning pass with a pinned A/B on Linux, and look at what the larger `report()` moved.
 - [ ] The Windows benchmark gate still reports small slowdowns (1 to 3 ns, up to 15%) in every round on identical code, built from one path (D-086): PR #13, docs only, tripped it and passed on a rerun. Find the source (runner core placement, frequency) or require two of three runs.
 - [ ] **Fresh performance tuning pass** over every benchmark of `PLAN.md` 11.1 against anyhow, eyre, and error-stack, on Windows, Linux, and aarch64, with criterion baselines refreshed; each regression or missed target fixed or listed.

@@ -11,6 +11,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- A creation hook that adds up to four short fields now costs two allocations per error, down from five: the fields are kept in the block an error with context layers already has, and move to the heap only past four fields or 64 bytes of values. That block grows from 192 to 344 bytes.
+- `{:#}` keeps skipping a cause whose text the layer above already ends with. This is the one place report-err is slower than anyhow (1.3 to 1.9 times on the CI runners, tens of nanoseconds per line); `docs/PERFORMANCE.md` explains why.
+
 ---
 
 ## [0.9.4] - 2026-12-03

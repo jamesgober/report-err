@@ -27,16 +27,26 @@ struct Annotator<'a> {
 
 impl Annotate for Annotator<'_> {
     fn field(&mut self, key: &'static str, value: &dyn Display) {
-        self.error.raw.extras_mut().add_field(key, value);
+        self.error.add_field(key, value);
     }
 
     fn kind(&mut self, kinds: Kinds) {
-        let extras = self.error.raw.extras_mut();
-        extras.kinds |= kinds;
+        self.error.raw.add_kinds(kinds);
     }
 }
 
 impl Error {
+    /// Adds a field from the creation hook within the byte budget, which
+    /// the fields share with the extras when there are any (D-102).
+    fn add_field(&mut self, key: &'static str, value: &dyn Display) {
+        let (fields, extras) = self.raw.fields_mut();
+        let used = extras.as_ref().map_or_else(|| fields.bytes(), |e| e.bytes);
+        let charged = fields.add(key, value, crate::limits::max_bytes().saturating_sub(used));
+        if let Some(extras) = extras {
+            extras.bytes = extras.bytes.saturating_add(charged);
+        }
+    }
+
     /// What every new error gets: a backtrace when std's rules turn them
     /// on, then the creation hook. Context layers never come through here.
     /// Inlined, so an error made with no hook installed pays one load and a
@@ -67,9 +77,7 @@ impl Error {
             let call = std::panic::AssertUnwindSafe(|| hook.on_create(&info, &mut out));
             if let Err(payload) = std::panic::catch_unwind(call) {
                 crate::panic::drop_payload(payload);
-                self.raw
-                    .extras_mut()
-                    .add_field("creation_hook", &"panicked");
+                self.add_field("creation_hook", &"panicked");
             }
             IN_HOOK.with(|flag| flag.set(false));
         }
@@ -185,8 +193,8 @@ impl Error {
             };
             record.push_field(key, &section.text);
         }
-        if let Some(extras) = self.raw.extras() {
-            for (key, value) in extras.fields.iter() {
+        if let Some(fields) = self.raw.fields() {
+            for (key, value) in fields.iter() {
                 record.push_field(key, &value);
             }
         }
