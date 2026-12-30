@@ -253,13 +253,15 @@ unsafe fn take_node<P>(node: NonNull<Header>, out: NonNull<u8>) {
     // SAFETY: I-5: the payload is initialised and read exactly once; the node
     // is freed below without dropping it again.
     let payload = unsafe { ptr::read(field) };
-    // SAFETY: the caller guarantees `out` is valid for a write of a `P`.
-    unsafe { out.cast::<P>().as_ptr().write(payload) };
     // SAFETY: I-4, I-5: `ManuallyDrop<P>` has the layout of `P`, so the node is
     // freed with its own layout while the payload, already moved, is not dropped.
     let mut node = unsafe { Box::from_raw(node.cast::<Node<ManuallyDrop<P>>>()) };
+    // The layers go first: if one panics in `Drop`, unwinding still drops
+    // `payload` and frees the node (I-16).
     node.header.release();
     drop(node);
+    // SAFETY: the caller guarantees `out` is valid for a write of a `P`.
+    unsafe { out.cast::<P>().as_ptr().write(payload) };
 }
 
 /// The vtable of a node with payload `P` that downcasts as `U` (I-2, I-6).
@@ -822,16 +824,22 @@ impl Header {
         let count = self.frames as usize;
         self.frames = 0;
         self.values = 0;
-        if count >= 1 {
+        // The first layer is moved out before anything is dropped, so a
+        // layer that panics in `Drop` leaves nothing behind: unwinding drops
+        // this local, and `drop_ext` frees its block either way (I-16).
+        let first = if count >= 1 {
             // SAFETY: `frames` was at least 1, so `first` is initialised; it
-            // is dropped once, since `frames` is now 0.
-            unsafe { self.first.assume_init_drop() };
-        }
+            // is read once, since `frames` is now 0.
+            Some(unsafe { self.first.assume_init_read() })
+        } else {
+            None
+        };
         if let Some(ext) = self.ext.take() {
             // SAFETY: I-4: the block came from `Box::leak` in `ext_or_alloc`
             // and was just taken out of the header, so it is freed once.
             unsafe { drop_ext(ext, count) };
         }
+        drop(first);
     }
 }
 
@@ -847,11 +855,12 @@ unsafe fn drop_ext(ext: NonNull<Ext>, count: usize) {
     // SAFETY: the caller's contract: a leaked block, freed once.
     let mut block = unsafe { Box::from_raw(ext.as_ptr()) };
     let used = count.saturating_sub(1).min(INLINE);
-    for slot in block.inline.iter_mut().take(used) {
-        // SAFETY: the first `used` inline slots are initialised.
-        unsafe { slot.assume_init_drop() };
-    }
-    // The spill vector drops its own frames with the box.
+    let frames = ptr::slice_from_raw_parts_mut(block.inline.as_mut_ptr().cast::<Frame>(), used);
+    // SAFETY: the first `used` inline slots are initialised, and dropped once
+    // here. A slice's drop goes on to the rest if one element panics, and
+    // unwinding then frees the box with the spill vector, which does the
+    // same for its frames (I-16).
+    unsafe { ptr::drop_in_place(frames) };
 }
 
 impl StdError for Frame {
@@ -1195,7 +1204,8 @@ mod tests {
         extern crate std;
         drops.store(0, Ordering::SeqCst);
         let result = std::panic::catch_unwind(core::panic::AssertUnwindSafe(move || {
-            let mut raw = RawError::from_error(Root("root"), here());
+            // A root on the heap, so a leaked payload shows under Miri.
+            let mut raw = RawError::from_message(String::from("root"), here());
             for i in 0..pushes {
                 if i == position {
                     raw.push_frame(here(), FrameValue::new(PanicsOnFirstDrop(drops)), budget);
@@ -1224,7 +1234,7 @@ mod tests {
             for position in 0..pushes {
                 panicking_layer(&DROPS, budget, pushes, position, drop);
                 panicking_layer(&DROPS, budget, pushes, position, |raw| {
-                    let _ = raw.take::<Root>();
+                    let _ = raw.take::<String>();
                 });
             }
         }
