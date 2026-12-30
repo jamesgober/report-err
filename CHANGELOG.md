@@ -22,7 +22,7 @@
 
 ### Changed
 
-- The first context layer is now dropped after the others. If a second value panics in `Drop` while the first panic unwinds, the process aborts, as with a `Vec`; before, the second value was leaked.
+- If a second value panics in `Drop` while the first panic unwinds, the process aborts, as with a `Vec`; before, the second value was leaked.
 
 ---
 

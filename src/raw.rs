@@ -824,22 +824,37 @@ impl Header {
         let count = self.frames as usize;
         self.frames = 0;
         self.values = 0;
-        // The first layer is moved out before anything is dropped, so a
-        // layer that panics in `Drop` leaves nothing behind: unwinding drops
-        // this local, and `drop_ext` frees its block either way (I-16).
-        let first = if count >= 1 {
-            // SAFETY: `frames` was at least 1, so `first` is initialised; it
-            // is read once, since `frames` is now 0.
-            Some(unsafe { self.first.assume_init_read() })
-        } else {
-            None
+        // The guard frees the block when it goes out of scope, also when the
+        // first layer panics in `Drop`, so nothing is leaked (I-16). The first
+        // layer is dropped in place, before the block's layers, as before.
+        let _block = BlockGuard {
+            ext: self.ext.take(),
+            count,
         };
-        if let Some(ext) = self.ext.take() {
-            // SAFETY: I-4: the block came from `Box::leak` in `ext_or_alloc`
-            // and was just taken out of the header, so it is freed once.
-            unsafe { drop_ext(ext, count) };
+        if count >= 1 {
+            // SAFETY: `frames` was at least 1, so `first` is initialised; it
+            // is dropped once, since `frames` is now 0.
+            unsafe { self.first.assume_init_drop() };
         }
-        drop(first);
+    }
+}
+
+/// Frees an extension block taken out of its header when it goes out of
+/// scope, whether `release` returns or unwinds.
+struct BlockGuard {
+    ext: Option<NonNull<Ext>>,
+    count: usize,
+}
+
+impl Drop for BlockGuard {
+    #[inline]
+    fn drop(&mut self) {
+        if let Some(ext) = self.ext {
+            // SAFETY: I-4: the block came from `Box::leak` in `ext_or_alloc`
+            // and was taken out of the header by `release`, so it is freed
+            // once, here.
+            unsafe { drop_ext(ext, self.count) };
+        }
     }
 }
 
