@@ -23,7 +23,7 @@
 ### Changed
 
 - If a second value panics in `Drop` while the first panic unwinds, the process aborts, as with a `Vec`; before, the second value was leaked.
-- Freeing an error takes a few more instructions than in 0.9.4: 8 for an error without context, 25 for one with three layers (x86_64, callgrind), about 1.5 to 3 ns. To be won back in 0.9.6.
+- Freeing an error takes a few more instructions than in 0.9.4: 8 for an error without context, 25 for one with three layers (x86_64, callgrind), about 1.5 to 3 ns in the benchmarks, up to 7 ns for three layers on Windows. With 64 threads creating and dropping errors at once on the system allocator, the benchmark is about 7% slower on Linux x86_64. To be won back in 0.9.6.
 
 ---
 

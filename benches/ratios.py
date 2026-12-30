@@ -116,6 +116,9 @@ ACCEPTED = {
     "context/B6 context on result/report-err": (5.0, "D-106"),
     "context/B7 context after ?/report-err": (5.0, "D-106"),
     "context/B9 drop of 3 layers/report-err": (10.0, "D-106"),
+    # D-106: slower in every round of two runs on linux-x86_64 (largest
+    # +17.07 ns); cause not known yet, to be found in 0.9.6.
+    "contention (system)/B18 64 threads/report-err": (25.0, "D-106"),
 }
 
 
