@@ -572,7 +572,7 @@ pub(crate) fn report(error: &Error, out: &mut dyn Write, mode: Mode) -> fmt::Res
     write_location(out, error.location())?;
 
     let origin = error.location();
-    if error.trail().any(|step| step.location != origin) {
+    if error.trail().any(|step| !same_place(step.location, origin)) {
         out.write_str("\nTrace:")?;
         for (n, step) in error.trail().enumerate() {
             let mut head = Short::new();
@@ -606,12 +606,12 @@ pub(crate) fn report(error: &Error, out: &mut dyn Write, mode: Mode) -> fmt::Res
                 message(out, mode, "    ", &ShowAttachment(attachment))?;
             }
         }
-        if !extras.fields.is_empty() {
-            out.write_str("\nFields:")?;
-            for (key, value) in extras.fields.iter() {
-                write!(out, "\n    {key} = ")?;
-                message_str(out, mode, "    ", value)?;
-            }
+    }
+    if let Some(fields) = error.raw.fields().filter(|f| !f.is_empty()) {
+        out.write_str("\nFields:")?;
+        for (key, value) in fields.iter() {
+            write!(out, "\n    {key} = ")?;
+            message_str(out, mode, "    ", value)?;
         }
     }
 
@@ -625,6 +625,13 @@ pub(crate) fn report(error: &Error, out: &mut dyn Write, mode: Mode) -> fmt::Res
         write!(out, "\n\nBacktrace:\n{backtrace}")?;
     }
     Ok(())
+}
+
+/// Whether two locations are the same place: the same `&'static` first,
+/// which is the usual case (a layer added where the error was made), so the
+/// file names are compared only when the pointers differ.
+fn same_place(a: &Location<'_>, b: &Location<'_>) -> bool {
+    core::ptr::eq(a, b) || a == b
 }
 
 /// `file:line:column`, as `Location`'s own `Display` writes it, in two
@@ -1084,15 +1091,18 @@ struct Omitted {
 impl Omitted {
     fn of(error: &Error) -> Omitted {
         let extras = error.raw.extras();
+        let fields = error.raw.fields();
         Omitted {
             frames: error.omitted_frames(),
             attachments: extras.map_or(0, |e| e.omitted.attachments),
             sections: extras.map_or(0, |e| e.omitted.sections),
             points: extras.map_or(0, |e| e.trace.dropped()),
-            texts: extras.map_or(0, |e| e.omitted.truncated_text),
+            texts: extras
+                .map_or(0, |e| e.omitted.truncated_text)
+                .saturating_add(fields.map_or(0, |f| f.cut)),
             children: extras.map_or(0, |e| e.omitted.children),
             suppressed: extras.map_or(0, |e| e.omitted.suppressed),
-            fields: extras.map_or(0, |e| e.omitted.fields),
+            fields: fields.map_or(0, |f| f.omitted),
         }
     }
 

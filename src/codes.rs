@@ -89,7 +89,7 @@ impl Error {
     }
 
     fn kinds_from(&self, facts: &Facts<'_>) -> Kinds {
-        let added = self.raw.extras().map(|e| e.kinds).unwrap_or_default();
+        let added = self.raw.kinds();
         let mut kinds = added | facts.kinds();
         if self.is_panic() {
             kinds |= Kinds::PANIC;
@@ -278,8 +278,7 @@ impl Error {
     /// assert!(error.kinds().contains(Kinds::AUDIT | Kinds::USER));
     /// ```
     pub fn with_kinds(mut self, kinds: Kinds) -> Error {
-        let extras = self.raw.extras_mut();
-        extras.kinds |= kinds;
+        self.raw.add_kinds(kinds);
         self
     }
 

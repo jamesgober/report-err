@@ -29,9 +29,10 @@ python benches/ratios.py benches/target/criterion local
 | `size_of::<Error>()`, `size_of::<Result<(), Error>>()`, `size_of::<Option<Error>>()` | 8 bytes (anyhow, eyre, error-stack: 8; `Box<dyn Error>`: 16) |
 | heap for a plain error | one allocation: an 80-byte header and the root error inline |
 | heap for an error with 1 context layer | the same one allocation |
-| heap for 2 to 5 layers | plus one 192-byte block |
+| heap for 2 to 5 layers | plus one 344-byte block |
 | heap for 6 layers and up | plus a vector of 40-byte layers |
-| heap for attachments, sections, trace points, a backtrace, children, suppressed errors, or fields | plus the extras, one 472-byte block made on first use (and the 192-byte block if there is none) |
+| heap for added kinds, or up to four short fields from the creation hook | the 344-byte block only (D-102) |
+| heap for attachments, sections, trace points, a backtrace, children, or suppressed errors | plus the extras, one 432-byte block made on first use (and the 344-byte block if there is none) |
 
 Until 0.6 the extras were inside the layers' block, so an error with two or three layers allocated, zeroed, and freed 656 bytes it mostly did not use (D-052).
 
@@ -54,14 +55,14 @@ From the `Benchmarks` run of 2026-11-05 on pull request 5: Linux x86_64 on an In
 | B9 | drop of an error with 3 layers | 0.72 / 0.71 / 0.58 | at least 20% faster | met (was 1.30 / 1.00 / 1.04 before D-052) |
 | B10 | `downcast_ref` to the root after 3 layers | 0.47 / 0.45 / 0.29 | at least 20% faster | met |
 | B11 | `{}` of B8's error | 0.88 / 0.92 / 0.92 | within 5% | met (faster) |
-| B12 | `{:#}` of B8's error | 1.33 / 1.55 / 1.51 | at least 20% faster | **missed**: the de-duplication rule formats the root into a buffer to compare it with the layer before it; anyhow does no de-duplication (D-022) |
+| B12 | `{:#}` of B8's error | 1.33 / 1.55 / 1.51 | at least 20% faster | **missed**: the de-duplication rule formats the root into a buffer to compare it with the layer before it; anyhow does no de-duplication (D-022). The target is now within 2 times anyhow (D-103, below) |
 | B13 | `{:?}` of B8's error | 1.31 / 1.31 / 1.30 | at most 20% slower | **missed**: report-err also prints `Location:` and a four-line `Trace:` block for this error, and runs the de-duplication pass (D-038) |
 | B14 | create with backtraces on | 1.00 / 1.05 / 0.95 | within 5% | met (capture-bound: 1 to 4 µs) |
 | B15 | creation hook cost, none installed | 0.55 / 0.24 / 0.49 ns | under 1 ns | met |
 | B16 | `collect_all` over 10,000 items, 1% failing | 33.4 / 31.1 / 38.7 µs; with none failing 30.1 / 24.8 / 33.1 µs against `collect`'s 31.0 / 25.2 / 32.3 µs | reported | `collect_all` keeps every failure; with none it costs what `collect` does |
 | B17 | `boundary` with no panic, over a plain call | 0.00 / -0.17 / 0.00 ns | under 2 ns | met |
 | B18 | 64 threads creating and dropping, system allocator | 1.09 / 0.95 / 1.01 | within 5% | met on Windows and aarch64; **missed on Linux x86_64** (9% slower) |
-| B18 | the same with mimalloc | 0.92 / - / 1.13 | within 5% | met on x86_64; **missed on aarch64** (13% slower) |
+| B18 | the same with mimalloc | 0.92 / - / 1.13 | within 5% | met on x86_64; **missed on aarch64** (13% slower). Met everywhere from 0.9.4: 0.66 to 1.03 times anyhow across both allocators and all three runners |
 
 Every missed row is on the pre-1.0 polish list in `dev/ROADMAP.md`, to be fixed, or measured again and listed with its reason, before 1.0.
 
@@ -175,3 +176,7 @@ The instruction counts put `.context(..)` on a new error at 281 instructions on 
 Instructions per operation, report-err against anyhow: `?` 170 against 172 on x86_64 and 259 against 265 on aarch64; `.context(..)` 172 against 188 and 253 against 278; three layers 495 against 541 and 614 against 913. Linux x86_64 timings met the targets before and still do.
 
 From 0.9.4 the gate's base-against-head builds align every function and branch target (D-101), so a change in one function no longer moves the timing of others on the Linux x86_64 runner.
+
+## Where report-err is slower: `{:#}`
+
+`{:#}` prints every link on one line and skips a link whose text the link above already ends with, so a wrapper whose message includes its source's (`"reading config: {0}"`) is not printed twice. anyhow prints every link as it comes. That check is the whole difference: report-err keeps the text of each link to compare it with the next, and at 0.9.3 `{:#}` of a three-layer error took 1.34 / 1.50 / 1.91 times anyhow's time (Linux x86_64 / Windows x86_64 / Linux aarch64), 1,003 instructions against 670. The original target was 20% faster than anyhow; it is now "within 2 times anyhow", an accepted exception (D-103). The difference is tens of nanoseconds per line, small next to writing the line anywhere, and the output is the one we want. `Caused by:` in `{:?}` skips repeats by the same rule.

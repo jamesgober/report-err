@@ -212,15 +212,17 @@ impl Error {
             head.raw.set_exit(exit);
         }
         head.raw.set_flags(self.raw.flags() & crate::raw::PANIC);
+        let kinds = self.raw.kinds();
+        if !kinds.is_empty() {
+            head.raw.add_kinds(kinds);
+        }
         if let Some(extras) = self.raw.extras() {
-            let kinds = extras.kinds;
             let sections: Vec<_> = extras
                 .sections
                 .iter()
                 .map(|s| (s.kind, s.text.clone()))
                 .collect();
             let into = head.raw.extras_mut();
-            into.kinds = kinds;
             for (kind, text) in sections {
                 into.add_section(kind, text);
             }

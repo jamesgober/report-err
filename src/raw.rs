@@ -24,9 +24,9 @@ use core::panic::Location;
 use core::ptr::{self, addr_of, addr_of_mut, NonNull};
 use core::sync::atomic::{AtomicPtr, AtomicU8, Ordering};
 
-use define_err::{Code, ErrorInfo, Severity};
+use define_err::{Code, ErrorInfo, Kinds, Severity};
 
-use crate::ext::Extras;
+use crate::ext::{Extras, Fields};
 use crate::frame::FrameValue;
 
 /// The trait object every layer of an error is seen as.
@@ -106,6 +106,11 @@ struct Ext {
     /// use, so an error with only context layers allocates 192 bytes here,
     /// not 656, and the header stays 80 bytes (D-052).
     extras: Option<Box<Extras>>,
+    /// Kinds added with `with_kinds` or by the creation hook.
+    kinds: Kinds,
+    /// The creation hook's fields, the first few in place, so a hook that
+    /// adds them needs no allocation besides this block (D-102).
+    fields: Fields,
 }
 
 /// One context layer.
@@ -454,14 +459,64 @@ impl RawError {
     }
 
     /// The extras, allocating the extension block and the extras on first
-    /// use.
+    /// use. New extras start charged with the bytes of the hook's fields.
     pub(crate) fn extras_mut(&mut self) -> &mut Extras {
+        let (fields, extras) = self.fields_mut();
+        extras.get_or_insert_with(|| {
+            Box::new(Extras {
+                bytes: fields.bytes(),
+                ..Extras::default()
+            })
+        })
+    }
+
+    /// The creation hook's fields and the extras beside them, allocating the
+    /// extension block on first use (not the extras).
+    pub(crate) fn fields_mut(&mut self) -> (&mut Fields, &mut Option<Box<Extras>>) {
         let ext = self.ext_or_alloc();
-        // SAFETY: I-3, I-13: a projection to the `extras` field of a live block.
-        let field = unsafe { addr_of_mut!((*ext.as_ptr()).extras) };
+        // SAFETY: I-3, I-13: a projection to the `fields` field of a live
+        // block, derived from the block pointer.
+        let fields = unsafe { addr_of_mut!((*ext.as_ptr()).fields) };
+        // SAFETY: as above, for the `extras` field, derived on its own.
+        let extras = unsafe { addr_of_mut!((*ext.as_ptr()).extras) };
+        // SAFETY: I-8: unique access through `&mut self`; the reference
+        // covers the `fields` field only.
+        let fields = unsafe { &mut *fields };
+        // SAFETY: I-8: as above; a different field, so the two references
+        // do not overlap.
+        let extras = unsafe { &mut *extras };
+        (fields, extras)
+    }
+
+    /// The creation hook's fields, if the extension block was made.
+    pub(crate) fn fields(&self) -> Option<&Fields> {
+        let ext = self.header().ext?;
+        // SAFETY: I-3, I-13: a projection to the `fields` field of a live block.
+        let field = unsafe { addr_of!((*ext.as_ptr()).fields) };
+        // SAFETY: the field is initialised; the reference covers it only and
+        // lives as long as `&self`.
+        Some(unsafe { &*field })
+    }
+
+    /// Kinds added with `with_kinds` or by the creation hook.
+    pub(crate) fn kinds(&self) -> Kinds {
+        let Some(ext) = self.header().ext else {
+            return Kinds::default();
+        };
+        // SAFETY: I-3, I-13: a projection to the `kinds` field of a live block.
+        let field = unsafe { addr_of!((*ext.as_ptr()).kinds) };
+        // SAFETY: the field is initialised; it is read by value (a copy).
+        unsafe { *field }
+    }
+
+    /// Adds kinds, allocating the extension block on first use.
+    pub(crate) fn add_kinds(&mut self, kinds: Kinds) {
+        let ext = self.ext_or_alloc();
+        // SAFETY: I-3, I-13: a projection to the `kinds` field of a live block.
+        let field = unsafe { addr_of_mut!((*ext.as_ptr()).kinds) };
         // SAFETY: I-8: unique access through `&mut self`; the reference covers
         // the field only.
-        unsafe { &mut *field }.get_or_insert_with(Box::default)
+        unsafe { *field |= kinds };
     }
 
     /// Whether any layer holds a value other than a string.
@@ -685,6 +740,8 @@ impl RawError {
             ],
             spill: Vec::new(),
             extras: None,
+            kinds: Kinds::default(),
+            fields: Fields::default(),
         };
         let ext = NonNull::from(Box::leak(Box::new(block)));
         self.header_mut().ext = Some(ext);
@@ -915,6 +972,10 @@ const _: () = assert!(core::mem::size_of::<Frame>() == 5 * core::mem::size_of::<
 const _: () = assert!(core::mem::align_of::<Header>() >= 2);
 #[cfg(target_pointer_width = "64")]
 const _: () = assert!(core::mem::size_of::<Header>() == 80);
+// Four layers, the spill vector, the extras pointer, the kinds, and the
+// hook's fields with their in-place room (D-102).
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(core::mem::size_of::<Ext>() == 344);
 
 #[cfg(test)]
 mod tests {

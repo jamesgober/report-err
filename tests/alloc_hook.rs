@@ -77,10 +77,11 @@ fn test_hook_fields_cost_the_same_for_one_or_several() {
     drop(plain);
 
     define_err::set_creation_hook(&SCOPE).unwrap();
-    // The node, the extension block, its extras, and the two field buffers:
-    // five for three fields, where one string per field made seven.
+    // The node and the extension block, which keeps the first four short
+    // fields in place (D-102): two, where the extras and two field buffers
+    // made five and one string per field made seven.
     let (error, n) = allocs(|| err!("no reply"));
-    assert_eq!(n, 5);
+    assert_eq!(n, 2);
     let report = format!("{error:?}");
     for (key, value) in FIELDS {
         assert!(report.contains(&format!("{key} = {value}")), "{report}");
