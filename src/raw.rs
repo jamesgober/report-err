@@ -826,17 +826,25 @@ impl Header {
         let count = self.frames as usize;
         self.frames = 0;
         self.values = 0;
-        // The guard frees the block when it goes out of scope, also when the
-        // first layer panics in `Drop`, so nothing is leaked (I-16). The first
-        // layer is dropped in place, before the block's layers, as before.
-        let _block = BlockGuard {
-            ext: self.ext.take(),
-            count,
-        };
-        if count >= 1 {
-            // SAFETY: `frames` was at least 1, so `first` is initialised; it
-            // is dropped once, since `frames` is now 0.
-            unsafe { self.first.assume_init_drop() };
+        match self.ext.take() {
+            None => {
+                if count >= 1 {
+                    // SAFETY: `frames` was at least 1, so `first` is
+                    // initialised; it is dropped once, since `frames` is now 0.
+                    unsafe { self.first.assume_init_drop() };
+                }
+            }
+            Some(ext) => {
+                // The guard frees the block when it goes out of scope, also
+                // when the first layer panics in `Drop`, so nothing is leaked
+                // (I-16). The first layer is dropped in place, before the
+                // block's layers, as before.
+                let _block = BlockGuard { ext, count };
+                if count >= 1 {
+                    // SAFETY: as above.
+                    unsafe { self.first.assume_init_drop() };
+                }
+            }
         }
     }
 }
@@ -844,19 +852,16 @@ impl Header {
 /// Frees an extension block taken out of its header when it goes out of
 /// scope, whether `release` returns or unwinds.
 struct BlockGuard {
-    ext: Option<NonNull<Ext>>,
+    ext: NonNull<Ext>,
     count: usize,
 }
 
 impl Drop for BlockGuard {
     #[inline(always)]
     fn drop(&mut self) {
-        if let Some(ext) = self.ext {
-            // SAFETY: I-4: the block came from `Box::leak` in `ext_or_alloc`
-            // and was taken out of the header by `release`, so it is freed
-            // once, here.
-            unsafe { drop_ext(ext, self.count) };
-        }
+        // SAFETY: I-4: the block came from `Box::leak` in `ext_or_alloc` and
+        // was taken out of the header by `release`, so it is freed once, here.
+        unsafe { drop_ext(self.ext, self.count) };
     }
 }
 
@@ -871,13 +876,42 @@ impl Drop for BlockGuard {
 unsafe fn drop_ext(ext: NonNull<Ext>, count: usize) {
     // SAFETY: the caller's contract: a leaked block, freed once.
     let mut block = unsafe { Box::from_raw(ext.as_ptr()) };
-    let used = count.saturating_sub(1).min(INLINE);
-    let frames = ptr::slice_from_raw_parts_mut(block.inline.as_mut_ptr().cast::<Frame>(), used);
-    // SAFETY: the first `used` inline slots are initialised, and dropped once
-    // here. A slice's drop goes on to the rest if one element panics, and
-    // unwinding then frees the box with the spill vector, which does the
-    // same for its frames (I-16).
-    unsafe { ptr::drop_in_place(frames) };
+    let mut rest = InlineRest {
+        slots: block.inline.as_mut_ptr().cast::<Frame>(),
+        next: 0,
+        used: count.saturating_sub(1).min(INLINE),
+    };
+    rest.drop_each();
+    // `rest` has nothing left to drop; the box then frees the block, and the
+    // spill vector drops its own frames, going on past a panicking one.
+}
+
+/// The inline layers of a block being freed that are not dropped yet. If one
+/// panics in `Drop`, unwinding drops this guard, which drops the rest, so
+/// none is leaked (I-16); the box is freed after it.
+struct InlineRest {
+    slots: *mut Frame,
+    next: usize,
+    used: usize,
+}
+
+impl InlineRest {
+    #[inline(always)]
+    fn drop_each(&mut self) {
+        while self.next < self.used {
+            let slot = self.slots.wrapping_add(self.next);
+            self.next += 1;
+            // SAFETY: slots below `used` are initialised; `next` moves past
+            // this one before its drop runs, so it is dropped once.
+            unsafe { ptr::drop_in_place(slot) };
+        }
+    }
+}
+
+impl Drop for InlineRest {
+    fn drop(&mut self) {
+        self.drop_each();
+    }
 }
 
 impl StdError for Frame {
