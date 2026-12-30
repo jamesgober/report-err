@@ -127,7 +127,7 @@ Exit: every item below is fixed, or measured again and listed in the readiness n
     - B13 `{:?}`: met at 0.9.3 over three layers (0.97 / 1.15 / 1.13). The one-layer report, about 3.2 times anyhow's instructions, is accepted (D-104): the `Location:` line, the repeat check, and the control-character scan.
     - B9 drop and B8 create: met at 0.6 (0.58 to 0.72, 0.64 to 0.91); keep both under the gate and confirm on a quiet run.
     - B3 to B6 on aarch64: 1.11, 1.09, 1.08, 1.26 against "within 5%"; B8 with 3 layers on aarch64 0.91 against "at least 20% faster". Look at the creation path's code generation on aarch64 (the location store and the backtrace check).
-    - B18 under contention: 1.09 on Linux x86_64 with the system allocator, 1.13 on aarch64 with mimalloc. Measure again with longer runs before treating as real.
+    - B18 under contention: met at 0.9.4 on every runner and allocator, in two runs (0.66 to 1.03 times anyhow; D-099).
     - One-layer `source()` walk and `chain()`: 7% to 39% slower than anyhow (2 to 3 ns), faster from three layers.
   - Every edge case or threat test that a version marked as partial or skipped.
 - [x] The creation hook's fields out of the extras: five allocations down to two for a hooked error, with the first four fields kept in the extension block rather than a header slot (D-102). Miri under both models; size and allocation tables updated.

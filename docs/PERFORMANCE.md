@@ -62,7 +62,7 @@ From the `Benchmarks` run of 2026-11-05 on pull request 5: Linux x86_64 on an In
 | B16 | `collect_all` over 10,000 items, 1% failing | 33.4 / 31.1 / 38.7 µs; with none failing 30.1 / 24.8 / 33.1 µs against `collect`'s 31.0 / 25.2 / 32.3 µs | reported | `collect_all` keeps every failure; with none it costs what `collect` does |
 | B17 | `boundary` with no panic, over a plain call | 0.00 / -0.17 / 0.00 ns | under 2 ns | met |
 | B18 | 64 threads creating and dropping, system allocator | 1.09 / 0.95 / 1.01 | within 5% | met on Windows and aarch64; **missed on Linux x86_64** (9% slower) |
-| B18 | the same with mimalloc | 0.92 / - / 1.13 | within 5% | met on x86_64; **missed on aarch64** (13% slower) |
+| B18 | the same with mimalloc | 0.92 / - / 1.13 | within 5% | met on x86_64; **missed on aarch64** (13% slower). Met everywhere from 0.9.4: 0.66 to 1.03 times anyhow across both allocators and all three runners |
 
 Every missed row is on the pre-1.0 polish list in `dev/ROADMAP.md`, to be fixed, or measured again and listed with its reason, before 1.0.
 
