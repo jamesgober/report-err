@@ -13,6 +13,14 @@
 
 ---
 
+## [0.9.5] - 2026-12-30
+
+### Fixed
+
+- When the frame budget removes a context layer, the layer is now dropped after the error's layer count and links are updated, not before.
+
+---
+
 ## [0.9.4] - 2026-12-03
 
 ### Changed
@@ -460,7 +468,8 @@ The scaffold and the plan. No functional code yet.
   cases, open decisions, and the decision log D-001 to D-008),
   `dev/DIRECTIVES.md`, and `dev/ROADMAP.md`.
 
-[Unreleased]: https://github.com/jamesgober/report-err/compare/v0.9.4...HEAD
+[Unreleased]: https://github.com/jamesgober/report-err/compare/v0.9.5...HEAD
+[0.9.5]: https://github.com/jamesgober/report-err/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/jamesgober/report-err/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/jamesgober/report-err/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/jamesgober/report-err/compare/v0.9.1...v0.9.2
