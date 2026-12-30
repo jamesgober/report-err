@@ -20,6 +20,10 @@
 - When the frame budget removes a context layer, the layer is now dropped after the error's layer count and links are updated, not before.
 - Freeing an error goes on dropping its other context layers when one context value panics in `Drop`, instead of leaking them.
 
+### Changed
+
+- The first context layer is now dropped after the others. If a second value panics in `Drop` while the first panic unwinds, the process aborts, as with a `Vec`; before, the second value was leaked.
+
 ---
 
 ## [0.9.4] - 2026-12-03

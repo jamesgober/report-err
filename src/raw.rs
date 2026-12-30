@@ -1001,6 +1001,17 @@ mod tests {
     }
 
     #[test]
+    fn test_raw_max_frames_keeps_the_order_of_the_newest_layers() {
+        // Budgets with two or more layers above the removed one.
+        for max in [11, 12, 16, 64] {
+            let raw = build(max + 10, max);
+            assert_eq!((raw.frames(), raw.omitted()), (max, 10));
+            let kept = (0..KEEP_INNER).chain(KEEP_INNER + 10..max + 10);
+            assert_eq!(walk(&raw), expected(kept.rev()), "max = {max}");
+        }
+    }
+
+    #[test]
     fn test_raw_remove_inline_layer_pulls_spill_frame_in() {
         let mut raw = build(8, 64);
         raw.remove_frame(2);
@@ -1252,6 +1263,90 @@ mod tests {
         // Budget 12: layer 8, the first above the kept inner eight, is
         // removed from the spill vector.
         panicking_layer(&DROPS, 12, 13, 8, drop);
+    }
+
+    /// Counts the drops of each layer by number; the one named panics.
+    #[cfg(feature = "std")]
+    struct CountedLayer {
+        id: usize,
+        counts: alloc::sync::Arc<[AtomicUsize]>,
+        panics: bool,
+    }
+
+    #[cfg(feature = "std")]
+    impl Display for CountedLayer {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(f, "layer {}", self.id)
+        }
+    }
+
+    #[cfg(feature = "std")]
+    impl Drop for CountedLayer {
+        fn drop(&mut self) {
+            if let Some(count) = self.counts.get(self.id) {
+                count.fetch_add(1, Ordering::SeqCst);
+            }
+            if self.panics {
+                panic!("layer drop");
+            }
+        }
+    }
+
+    /// Every layer, not only the panicking one, is dropped exactly once, over
+    /// a plain, a zero-sized, and an over-aligned root, inline and spilled.
+    #[cfg(feature = "std")]
+    #[test]
+    fn test_raw_every_layer_is_dropped_once_when_one_panics() {
+        extern crate std;
+
+        fn run<E: StdError + Send + Sync + 'static>(
+            root: fn() -> E,
+            budget: usize,
+            pushes: usize,
+            position: usize,
+            take: bool,
+        ) {
+            let counts: alloc::sync::Arc<[AtomicUsize]> =
+                (0..pushes).map(|_| AtomicUsize::new(0)).collect();
+            let given = counts.clone();
+            let result = std::panic::catch_unwind(core::panic::AssertUnwindSafe(move || {
+                let mut raw = RawError::from_error(root(), here());
+                for id in 0..pushes {
+                    let layer = CountedLayer {
+                        id,
+                        counts: given.clone(),
+                        panics: id == position,
+                    };
+                    raw.push_frame(here(), FrameValue::new(layer), budget);
+                }
+                if take {
+                    drop(raw.take::<E>());
+                } else {
+                    drop(raw);
+                }
+            }));
+            assert!(result.is_err());
+            let counts: vec::Vec<usize> = counts.iter().map(|c| c.load(Ordering::SeqCst)).collect();
+            let made = counts.iter().rposition(|c| *c > 0).unwrap_or(0);
+            assert!(
+                made >= position && counts.iter().take(made + 1).all(|c| *c == 1),
+                "budget {budget}, position {position}, take {take}: {counts:?}"
+            );
+        }
+
+        for (budget, pushes) in [(2, 4), (4, 6), (5, 7), (6, 8), (9, 11), (12, 14), (64, 11)] {
+            for position in 0..pushes {
+                for take in [false, true] {
+                    run(|| Root("root"), budget, pushes, position, take);
+                }
+            }
+        }
+        for position in 0..7 {
+            for take in [false, true] {
+                run(|| Zst, 64, 7, position, take);
+                run(|| Align64(1), 5, 7, position, take);
+            }
+        }
     }
 
     #[test]
