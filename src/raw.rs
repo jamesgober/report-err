@@ -819,9 +819,7 @@ impl Header {
     /// node's drop an out-of-line call even with nothing to free; this is
     /// inlined, so a node with at most one layer frees nothing out of line
     /// (D-099). A second call finds nothing to drop.
-    // Always inlined: with the guard's cleanup path LLVM keeps it out of
-    // line otherwise, an extra call on every drop (measured: 8 instructions).
-    #[inline(always)]
+    #[inline]
     fn release(&mut self) {
         let count = self.frames as usize;
         self.frames = 0;
@@ -857,7 +855,7 @@ struct BlockGuard {
 }
 
 impl Drop for BlockGuard {
-    #[inline(always)]
+    #[inline]
     fn drop(&mut self) {
         // SAFETY: I-4: the block came from `Box::leak` in `ext_or_alloc` and
         // was taken out of the header by `release`, so it is freed once, here.
@@ -896,7 +894,7 @@ struct InlineRest {
 }
 
 impl InlineRest {
-    #[inline(always)]
+    #[inline]
     fn drop_each(&mut self) {
         while self.next < self.used {
             let slot = self.slots.wrapping_add(self.next);
