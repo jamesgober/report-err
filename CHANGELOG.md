@@ -17,7 +17,7 @@
 
 ### Fixed
 
-- When the frame budget removes a context layer, the layer is now dropped after the error's layer count and links are updated, not before.
+- Memory safety: with `max_frames` set to 4 or 5, a context layer removed at the frame budget was dropped while the error still counted it. If that layer's value panicked in `Drop` and the panic unwound, freeing the error ran the same `Drop` again on memory already freed: a use after free and a double free, which can corrupt the heap. Affected: 0.5.0 through 0.9.4, and only when all three hold: a budget of 4 or 5 set with `report_err::configure` (the default is 64; budgets from 6 up took a path that was already correct), a context value whose `Drop` panics, and panics that unwind (`panic = "abort"` is not affected). The removed layer is now dropped last, once the error is whole again. Update to 0.9.5.
 - Freeing an error goes on dropping its other context layers when one context value panics in `Drop`, instead of leaking them.
 
 ### Changed
